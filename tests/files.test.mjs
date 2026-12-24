@@ -24,6 +24,12 @@ test('nothing is loaded from another site', () => {
   }
 });
 
+// Safari keeps a preloaded module for as long as the app is in memory, even when the file
+// has changed. The new app.js then runs with the old plan.js. Chrome does not do this.
+test('no module is preloaded', () => assert.ok(!read('index.html').includes('modulepreload')));
+
+test('no date sits next to a dare', () => assert.ok(!/\b20\d\d-\d\d/.test(read('deck.js'))));
+
 test('the sprites are clean rectangles', () => {
   for (const [name, g] of Object.entries({ STAND, KICK, HANDSTAND, LIE, WALK_LEFT, WALK_RIGHT })) {
     assert.deepEqual([...new Set(g.map((row) => row.length))], [g[0].length], name);

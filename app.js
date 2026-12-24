@@ -6,7 +6,8 @@ import { KINDS } from './deck.js';
 import { load, save, share, exportText } from './store.js';
 import { scene, tryTurtle } from './sprites.js';
 
-window.wobbleRuns = true;
+const wrong = E.planMistake();
+if (wrong) throw new Error(`plan.js: ${wrong}`);     // index.html goes back to the version before
 
 const app = document.getElementById('app');
 let state = load();
@@ -15,6 +16,7 @@ let waiting = false;     // reopened mid-session, "Carry on" not tapped yet
 let useHere = false;     // "use here anyway"
 let shownAt = 0;
 let saving = true;
+let mistake = '';         // what is wrong with the newest version, when this is the one before it
 
 function keep() {
   if (where === 'session' && !waiting && state.active) state.active.savedAt = Date.now();
@@ -172,12 +174,16 @@ function showInstall() {
 
 // ================================================================ Home
 
+const sideways = matchMedia('(orientation: landscape) and (max-height: 500px)');   // the same line is in style.css
+
 function showHome() {
   const now = Date.now();
   const view = E.home(state, now);
-  const height = Math.round(app.clientHeight * 0.45);
-  const top = el('div.scene', { style: `height:${height}px` },
-    scene(app.clientWidth, height, view.pose),
+  const flat = sideways.matches;
+  const height = Math.round(app.clientHeight * (flat ? 1 : 0.45));
+  const width = Math.round(app.clientWidth * (flat ? 0.45 : 1));
+  const top = el('div.scene', { style: `height:${height}px;width:${width}px` },
+    scene(width, height, view.pose),
     el('div.total', null, digits(`${view.total}`), el('span', null, view.total === 1 ? 'try' : 'tries')));
   show('home', 'home', top, el('div.below', null, homeButtons(view, now)));
 }
@@ -197,6 +203,7 @@ function homeButtons(view, now) {
   const whole = (text) => text.replace(/About (\d+) min/, 'About\u00a0$1\u00a0min');
   return [
     !saving && el('p', null, 'This phone is not saving. Export from More.'),
+    mistake && el('p.mistake', null, 'The last edit has a mistake, so this is the version before it.', el('br'), mistake),
     dare && el('div.dare', null, el('p', null, dare.text),
       button('', 'Did it', () => { E.didDare(state, Date.now()); keep(); showHome(); })),
     title && el('h1.fill', null, title),
@@ -359,11 +366,12 @@ function cardOf(a) {
   return node;
 }
 
-// The biggest letters that still fit. 22 px is the smallest.
+// The biggest letters that still fit. Upright, 22 px is the smallest one ever needed.
 function fitCard() {
   const card = app.querySelector('.card');
+  if (!card) return;
   const text = card.querySelector('.text');
-  for (const size of [72, 56, 44, 40, 36, 33, 30, 28, 26, 24, 22]) {
+  for (const size of [72, 56, 44, 40, 36, 33, 30, 28, 26, 24, 22, 20, 18]) {
     if (size > 44 && card.dataset.kind !== 'freestyle') continue;
     text.style.fontSize = `${size}px`;
     if (card.offsetHeight <= card.parentElement.clientHeight && text.scrollWidth <= text.clientWidth) return;
@@ -534,11 +542,17 @@ document.addEventListener('visibilitychange', () => {
     stayAwake();
   } else if (['home', 'pain', 'last'].includes(where)) route();
 });
-addEventListener('resize', () => { if (where === 'home') showHome(); });
+addEventListener('resize', () => { if (where === 'home') showHome(); else fitCard(); });
 document.addEventListener('gesturestart', (e) => e.preventDefault());   // no pinch zoom
 document.addEventListener('touchstart', () => {}, { passive: true });   // lets iOS show pressed buttons
 
+if (location.search === '?good') {
+  try { mistake = sessionStorage.getItem('mistake') ?? ''; } catch { /* no note then */ }
+  history.replaceState(null, '', './');
+}
 setInterval(beat, 100);
 route();
+window.wobbleRuns = true;
+navigator.serviceWorker?.controller?.postMessage('started');
 navigator.storage?.persist?.().catch(() => {});
 navigator.serviceWorker?.register('sw.js').catch(() => {});

@@ -2,42 +2,30 @@
 // Run with: node tests/browser.mjs [folder for screenshots]
 // Needs Playwright on this computer. The app itself never needs it.
 
-import http from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as E from '../engine.js';
 import { DECK, DARES } from '../deck.js';
+import { serve } from './serve.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = fileURLToPath(new URL('..', import.meta.url));
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
-const server = http.createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://x').pathname.replace(/\/$/, '/index.html');
-  try {
-    const body = await readFile(root + path);
-    res.setHeader('content-type', TYPES[path.split('.').pop()] ?? 'text/plain');
-    res.end(body);
-  } catch { res.statusCode = 404; res.end(); }
-});
-await new Promise((ready) => server.listen(0, ready));
-const url = `http://localhost:${server.address().port}/`;
+const home = await serve();
 
 // width, height, and the space the notch and the home bar take
 const SIZES = [[390, 844, 47, 34], [375, 667, 20, 0]];
 const browser = await chromium.launch();
 const problems = [];
 
-async function phone([width, height, top, bottom], { time, installed = true, worker = false } = {}) {
+async function phone([width, height, top, bottom, side = 0], { time, installed = true, worker = false, url = home.url, breaks = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
     timezoneId: 'America/Los_Angeles', serviceWorkers: worker ? 'allow' : 'block',
   });
-  await context.addInitScript(([on, t, b, sw]) => {
+  await context.addInitScript(([on, t, b, s, sw]) => {
     if (on) Object.defineProperty(navigator, 'standalone', { value: true });
     if (!sw) delete Navigator.prototype.serviceWorker;
     // Listen in on the phone: every note played, every wake lock asked for.
@@ -49,16 +37,18 @@ async function phone([width, height, top, bottom], { time, installed = true, wor
     Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { window.locks += 1; return { released: false, release: async () => {} }; } } });
     addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
-      style.textContent = `:root { --top: ${t}px !important; --bottom: ${b}px !important; }`;
+      style.textContent = `:root { --top: ${t}px !important; --bottom: ${b}px !important; --left: ${s}px !important; --right: ${s}px !important; }`;
       document.head.append(style);
     });
-  }, [installed, top, bottom, worker]);
+  }, [installed, top, bottom, side, worker]);
 
   const open = async (when = time) => {
     const page = await context.newPage();
     page.setDefaultTimeout(4000);
-    page.on('pageerror', (e) => problems.push(`${width}: ${e.message}`));
-    page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${width}: ${m.text()}`); });
+    if (!breaks) {
+      page.on('pageerror', (e) => problems.push(`${width}: ${e.message}`));
+      page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${width}: ${m.text()}`); });
+    }
     if (when) await page.clock.install({ time: new Date(when) });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById('app').childElementCount > 0);
@@ -72,14 +62,16 @@ async function phone([width, height, top, bottom], { time, installed = true, wor
           const r = e.getBoundingClientRect();
           if (r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)) out.push(`${e.tagName}.${e.className} is off the screen`);
           if (e.matches('button') && !e.matches('.link, .choice') && r.height < 63.5) out.push(`${e.textContent} is only ${r.height} px tall`);
+          const holder = e.parentElement.closest('button')?.getBoundingClientRect();
+          if (holder && r.height && (r.top < holder.top - 1 || r.bottom > holder.bottom + 1)) out.push(`"${e.textContent}" is cut off by its button`);
         }
         const middle = document.querySelector('.middle');
         const box = middle?.getBoundingClientRect();
         for (const e of middle?.children ?? []) {
           const r = e.getBoundingClientRect();
-          if (r.top < box.top - 1 || r.bottom > box.bottom + 1) out.push(`${e.tagName}.${e.className} runs out of the middle`);
+          if (r.height && (r.top < box.top - 1 || r.bottom > box.bottom + 1)) out.push(`${e.tagName}.${e.className} runs out of the middle`);
         }
-        const smallest = document.querySelector('.card') ? 22 : 17;      // cards are read from the floor
+        const smallest = document.querySelector('.card') && innerHeight > innerWidth ? 22 : 17;      // cards are read from the floor
         const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
         while (texts.nextNode()) {
           const e = texts.currentNode.parentElement;
@@ -366,6 +358,90 @@ const checks = {
     await context.close();
   },
 
+  async 'an edit with a mistake, half an update, a slow network'(size) {
+    const site = { edits: {} };
+    const { url, close } = await serve(site);
+    const { context, open } = await phone(size, { worker: true, url, breaks: true });
+    const p = await open();
+    const again = async () => {
+      await p.page.goto(url);
+      await p.page.waitForFunction(() => window.wobbleRuns);
+      await p.page.waitForTimeout(150);                    // the worker writes down that it started
+      return p.page.locator('.below').innerText();
+    };
+    const version = () => p.page.evaluate(() => window.version);
+    const say = (n) => (text) => `${text}\nwindow.version = ${n};`;
+    await p.page.waitForFunction(async () => (await navigator.serviceWorker.ready) && navigator.serviceWorker.controller);
+    site.edits['/app.js'] = say(1);
+    assert.ok(!(await again()).includes('mistake'));
+    assert.equal(await version(), 1);
+
+    site.edits['/app.js'] = say(2);                         // a typo while editing plan.js on the phone
+    site.edits['/plan.js'] = (text) => text.replace("rest: 120,", 'rest: 120');
+    let text = await again();
+    assert.match(text, /The last edit has a mistake, so this is the version before it\.\s*plan\.js, line \d+: /);
+    assert.equal(await version(), 1, 'everything is from the version before');
+    assert.equal(new URL(p.page.url()).search, '');
+    await p.look('mistake');
+    await context.setOffline(true);
+    assert.ok(!(await again()).includes('mistake'));
+    assert.equal(await version(), 1);
+    await context.setOffline(false);
+
+    site.edits['/plan.js'] = (t) => t.replace("sat: ['warm-up', 'handstand', 'hspu'", "sat: ['warm-up', 'handstnd', 'hspu'");
+    assert.match(await again(), /plan\.js: "handstnd" on sat in the floor week is not in BLOCKS\./);
+    delete site.edits['/plan.js'];                          // put right: the new version comes at once
+    assert.ok(!(await again()).includes('mistake'));
+    assert.equal(await version(), 2);
+
+    site.edits['/app.js'] = say(3);                         // the connection drops half way
+    site.edits['/engine.js'] = null;
+    await again();
+    assert.equal(await version(), 2);
+    await context.setOffline(true);
+    await again();
+    assert.equal(await version(), 2);
+    await context.setOffline(false);
+    delete site.edits['/engine.js'];
+
+    site.wait = 1300;                                       // slow, 3 turns of 6 files: opens with what it has, takes the new one next time
+    const start = Date.now();
+    await again();
+    assert.ok(Date.now() - start < 3700, `${Date.now() - start} ms`);
+    assert.equal(await version(), 2);
+    await p.page.waitForTimeout(2500);
+    await context.setOffline(true);
+    await again();
+    assert.equal(await version(), 3);
+    await context.close();
+    close();
+  },
+
+  async 'the phone on its side'([width, height]) {
+    const { context, open } = await phone([height, width, 0, height > 700 ? 21 : 0, height > 700 ? 47 : 0], { time: '2026-12-23T18:00:00-08:00' });
+    const p = await open();
+    await p.look('side-home');
+    await p.tap(/^Start/);
+    await play(p, 'side', { stop: (s) => s.ex === 'pseudo-planche-push-ups' && s.i % 2 });
+    const longest = (kind, key) => ({ ...[...DECK[kind]].sort((x, y) => y[key].length - x[key].length)[0], kind });
+    const fact = longest('fact', 'text');
+    for (const card of [longest('quote', 'text'), longest('quote', 'from'), fact, longest('posture', 'dose'), longest('aura', 'text')]) {
+      await withCard(p, card);
+      await p.look(`side-${card.id}`);
+    }
+    await withCard(p, { id: `remember:${fact.id}`, of: fact.id, kind: 'remember', text: fact.ask, fact: fact.text });
+    await p.tap(/Tap to check/);
+    await p.look('side-remember-open');
+    await p.tap('End here');
+    await p.look('side-pain');
+    await p.tap('No');
+    await p.look('side-last');
+    await p.tap('Done');
+    await p.tap('More');
+    await p.look('side-more');
+    await context.close();
+  },
+
   async 'the longest dares fit'(size) {
     const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00' });
     const p = await open();
@@ -428,12 +504,17 @@ const checks = {
   },
 };
 
+// A few phones at a time, so a slow computer does not look like a slow app.
 let failed = 0;
-await Promise.all(SIZES.flatMap((size) => Object.entries(checks).map(async ([name, run]) => {
-  try { await run(size); console.log(`ok      ${size[0]}  ${name}`); } catch (e) { failed += 1; console.log(`NOT OK  ${size[0]}  ${name}\n${e.stack}`); }
-})));
+const todo = Object.entries(checks).flatMap(([name, run]) => SIZES.map((size) => [name, run, size]));
+await Promise.all(Array.from({ length: 10 }, async () => {
+  while (todo.length) {
+    const [name, run, size] = todo.shift();
+    const start = Date.now();
+    try { await run(size); console.log(`ok      ${size[0]}  ${name}, ${Math.round((Date.now() - start) / 1000)} s`); } catch (e) { failed += 1; console.log(`NOT OK  ${size[0]}  ${name}\n${e.stack}`); }
+  }
+}));
 await browser.close();
-server.close();
 for (const p of new Set(problems)) console.log(`problem: ${p}`);
 console.log(failed || problems.length ? 'Something needs a look.' : 'All good.');
-process.exitCode = failed || problems.length ? 1 : 0;
+process.exit(failed || problems.length ? 1 : 0);

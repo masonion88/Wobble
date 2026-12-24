@@ -448,20 +448,20 @@ test('one dare after every session, floor days too, and none twice until all wer
   const run = (from, n) => days(from, n).map((d, i) => dareOn(s, d, E.fullSteps(s, d).length && i % 2 ? 'full' : 'floor', dice(i + 1)).id);
   const before = run('2026-12-22', 30);
   assert.equal(new Set(before).size, 30);
-  const late = DARES.filter((d) => d.from).map((d) => d.id);
+  const late = DARES.filter((d) => d.afterDays).map((d) => d.id);
   assert.equal(late.length, 8);
   assert.ok(!before.some((id) => late.includes(id)));
 });
 
-test('the dares for later join on Jan 25 2027, not a day before', () => {
+test('the dares for later join 32 days after the first open, not a day before', () => {
   const met = (day) => {
     const s = newState();
     const seen = new Set();
     for (let i = 0; i < 38; i++) seen.add(dareOn(s, day, 'floor', dice(i + 1)).id);
-    return DARES.filter((d) => d.from && seen.has(d.id)).length;
+    return DARES.filter((d) => d.afterDays && seen.has(d.id)).length;
   };
-  assert.equal(met('2027-01-24'), 0);
-  assert.equal(met('2027-01-25'), 8);
+  assert.equal(met(E.addDays('2026-12-22', 31)), 0);
+  assert.equal(met(E.addDays('2026-12-22', 32)), 8);
 });
 
 // ---------------------------------------------------------------- saves from version 1

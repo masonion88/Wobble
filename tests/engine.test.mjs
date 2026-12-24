@@ -2,12 +2,51 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../engine.js';
-import { WEEKS, BLOCKS, EXERCISES, FLOOR } from '../plan.js';
+import { SETTINGS, PHASES, WEEKS, BLOCKS, EXERCISES, FLOOR } from '../plan.js';
 import { MIN, HOUR, zone, at, newState, days, dice, play, past } from './help.mjs';
 
 beforeEach(() => zone('America/Los_Angeles'));
 
 // ================================================================ the plan
+
+test('a mistake in plan.js is found at the start and said in plain words', () => {
+  assert.equal(E.planMistake(), null);
+  const lean = EXERCISES['planche-lean'];
+  const wrong = [
+    [WEEKS.floor, 'sat', ['warm-up', 'handstnd'], '"handstnd" on sat in the floor week is not in BLOCKS.'],
+    [WEEKS.gym, 'tue', undefined, 'tue is missing in the gym week.'],
+    [BLOCKS.planche, 'items', ['planch-lean'], '"planch-lean" in planche is not in EXERCISES.'],
+    [BLOCKS.planche, 'items', undefined, 'The list in planche is missing.'],
+    [FLOOR, 'start', ['kick-up'], '"kick-up" in FLOOR start is not in EXERCISES.'],
+    [FLOOR, 'minutes', '10', '"minutes" in FLOOR is not a number.'],
+    [lean, 'type', 'hodl', '"planche-lean" has the type "hodl". It can be hold, reps, tries or check.'],
+    [lean, 'dose', { sets: 3, second: 20 }, '"seconds" of "planche-lean" is not a number.'],
+    [lean, 'dose', { sets: 3, seconds: [30, 20] }, '"seconds" of "planche-lean" is not a number.'],
+    [lean, 'rest', '2 min', '"planche-lean" has sets, rest or setup that is not a number.'],
+    [SETTINGS, 'factDays', [], '"factDays" in SETTINGS is not a number.'],
+    [PHASES[0], 'from', '2026-13-01', '"2026-13-01" in PHASES is not a date like 2027-01-03.'],
+    [PHASES[0], 'from', 'Jan 3', '"Jan 3" in PHASES is not a date like 2027-01-03.'],
+    [PHASES[0], 'week', 'flor', '"flor" in PHASES is not in WEEKS.'],
+    [PHASES[1], 'from', PHASES[0].from, `${PHASES[0].from} in PHASES has to come after ${PHASES[0].from}.`],
+  ];
+  for (const [where, key, value, says] of wrong) {
+    const right = where[key];
+    where[key] = value;
+    assert.equal(E.planMistake(), says);
+    where[key] = right;
+  }
+  assert.equal(E.planMistake(), null);
+});
+
+test('good edits of plan.js are left alone, and every day can be played', () => {
+  const right = [[WEEKS.floor, 'mon', []], [BLOCKS.planche, 'items', ['planche-lean', { id: 'tuck-planche', rest: 0 }]],
+    [EXERCISES['planche-lean'], 'dose', { sets: 5, seconds: [20, 30] }], [EXERCISES['planche-lean'], 'rest', undefined]]
+    .map(([where, key, value]) => { const old = where[key]; where[key] = value; return [where, key, old]; });
+  try {
+    assert.equal(E.planMistake(), null);
+    for (const day of days('2026-12-21', 60)) assert.ok(Array.isArray(E.fullSteps(newState(), day)));
+  } finally { for (const [where, key, old] of right) where[key] = old; }
+});
 
 test('the right blocks for every weekday in every phase', () => {
   const s = newState();

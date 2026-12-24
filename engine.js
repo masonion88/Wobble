@@ -106,6 +106,46 @@ export function summary(state) {
   return { sessions: days.length, tries: totalTries(state), from: days[0] ?? null, to: days.at(-1) ?? null };
 }
 
+// ================================================================ is plan.js all right?
+// Looked at once at every start. Returns the first mistake in plain words, or null.
+
+export function planMistake() {
+  const number = (x) => Number.isFinite(x) && x >= 0;
+  const amount = (x) => number(x) || (Array.isArray(x) && x.length === 2 && x.every(number) && x[0] <= x[1]);
+  const needs = { hold: ['seconds'], reps: ['reps'], tries: ['tries', 'seconds'], check: ['minutes'] };
+
+  for (const [key, x] of Object.entries(SETTINGS)) {
+    if (!number(x) && !(Array.isArray(x) && x.length && x.every(number))) return `"${key}" in SETTINGS is not a number.`;
+  }
+  for (const [i, p] of PHASES.entries()) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(p.from) || Number.isNaN(Date.parse(p.from))) return `"${p.from}" in PHASES is not a date like 2027-01-03.`;
+    if (!WEEKS[p.week]) return `"${p.week}" in PHASES is not in WEEKS.`;
+    if (i && p.from <= PHASES[i - 1].from) return `${p.from} in PHASES has to come after ${PHASES[i - 1].from}.`;
+  }
+  for (const [week, list] of Object.entries(WEEKS)) {
+    for (const day of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
+      if (!Array.isArray(list[day])) return `${day} is missing in the ${week} week.`;
+      const odd = list[day].find((b) => !BLOCKS[b]);
+      if (odd !== undefined) return `"${odd}" on ${day} in the ${week} week is not in BLOCKS.`;
+    }
+  }
+  const lists = [...Object.entries(BLOCKS).map(([name, b]) => [name, b.items]),
+    ...['start', 'untilTheEnd', 'noHands'].map((key) => [`FLOOR ${key}`, FLOOR[key]])];
+  if (!number(FLOOR.minutes)) return '"minutes" in FLOOR is not a number.';
+  for (const [name, items] of lists) {
+    if (!Array.isArray(items)) return `The list in ${name} is missing.`;
+    for (const it of items) {
+      const id = typeof it === 'string' ? it : it?.id;
+      if (!EXERCISES[id]) return `"${id}" in ${name} is not in EXERCISES.`;
+      const x = { ...EXERCISES[id], ...it };
+      if (!needs[x.type]) return `"${id}" has the type "${x.type}". It can be hold, reps, tries or check.`;
+      for (const key of needs[x.type]) if (!amount(x.dose?.[key])) return `"${key}" of "${id}" is not a number.`;
+      for (const n of [x.dose.sets ?? 1, x.rest ?? 0, x.setup ?? 0]) if (!number(n)) return `"${id}" has sets, rest or setup that is not a number.`;
+    }
+  }
+  return null;
+}
+
 // ================================================================ the plan for a day
 
 export function weekOn(state, day) {
@@ -724,7 +764,7 @@ export function answerPain(state, answer, now, rng = Math.random) {
 }
 
 function dealDare(state, day, rng, notId = null) {
-  const dares = pile(state, 'dare', DARES.filter((d) => !d.from || d.from <= day), (d) => d.id !== notId);
+  const dares = pile(state, 'dare', DARES.filter((d) => !d.afterDays || (state.firstOpen && day >= addDays(state.firstOpen, d.afterDays))), (d) => d.id !== notId);
   if (!dares.left.length) return;
   const d = draw(state, dares, rng);
   state.dare = { id: d.id, text: d.text, day, swapped: notId !== null };

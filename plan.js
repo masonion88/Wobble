@@ -4,6 +4,7 @@
 //   1. Find the exercise in the list called EXERCISES below.
 //   2. Change only the number. Leave commas, quotes and brackets as they are.
 //   3. Commit to main. The app picks it up the next time it opens with internet.
+//   A slip is no disaster: the app keeps running the version before, and Home says what is wrong.
 //
 // WHAT THE WORDS MEAN
 //   sets: 3            how many times

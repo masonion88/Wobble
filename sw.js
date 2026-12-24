@@ -1,9 +1,12 @@
-// sw.js: makes the app open without internet.
-// Network first, the saved copy when that fails or takes too long.
-// Editing plan.js needs no change here: every online start saves the new files.
-// Only a NEW file has to be added to this list.
+// sw.js: opens the app without internet, and never with half an update or a broken one.
+//
+// Every start downloads all files together, as one set. Only a complete set is used.
+// When the network is slow or gone, the app opens with the newest set on the phone.
+// A set is "good" once the app has started with it. When a newer one does not start
+// (a typo in plan.js), index.html opens "?good" and gets the good one back.
+//
+// Editing a file needs no change here. Only a NEW file has to be added to this list.
 
-const CACHE = 'wobble-1';
 const FILES = [
   './',
   'index.html',
@@ -21,48 +24,68 @@ const FILES = [
   'icons/icon-512.png',
 ];
 const PATIENCE = 2500;   // ms to wait for a slow network
-let slowUntil = 0;       // after one slow answer, use saved copies for a while
+const NOTES = 'wobble-notes';
+
+// The notes say which set is which: { now, next, good }. They live in a cache, because
+// iOS stops this worker whenever it likes. One change at a time.
+const read = async () => (await caches.match('notes', { cacheName: NOTES }))?.json() ?? {};
+let line = Promise.resolve();
+const write = (change) => (line = line.catch(() => {}).then(async () => {
+  const before = await read();
+  const notes = { ...before, ...change(before) };
+  await (await caches.open(NOTES)).put('notes', new Response(JSON.stringify(notes)));
+  return notes;
+}));
+
+async function download() {
+  const files = await Promise.all(FILES.map(async (file) => {
+    const answer = await fetch(new Request(file, { cache: 'no-cache' }));
+    if (!answer.ok) throw new Error(file);
+    return [file, answer];
+  }));
+  const name = `wobble-${Date.now()}`;
+  const set = await caches.open(name);
+  await Promise.all(files.map(([file, answer]) => set.put(file, answer)));
+  const keep = [NOTES, ...Object.values(await write(() => ({ next: name })))];
+  for (const old of await caches.keys()) if (!keep.includes(old)) await caches.delete(old);
+}
+
+async function openPage(request, fetching) {
+  if (fetching) await Promise.race([fetching, new Promise((go) => setTimeout(go, PATIENCE))]);
+  const sets = await caches.keys();
+  const { now } = await write(({ next, good }) => (fetching
+    ? { now: [next, good].find((set) => sets.includes(set)) }
+    : { now: good, next: null }));
+  return (now && await caches.match('./', { cacheName: now })) || fetch(request).catch(() => caches.match('./'));
+}
+
+async function openFile(request, url) {
+  const { now } = await read();
+  const key = url.origin + url.pathname;
+  const saved = now && await caches.match(key, { cacheName: now });
+  return saved || fetch(request).catch(async () => await caches.match(key) ?? Response.error());
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await cache.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })));
-    await self.skipWaiting();
-  })());
+  event.waitUntil(download().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name);
-    await self.clients.claim();   // takes over quietly. The page never reloads itself
-  })());
+  event.waitUntil(self.clients.claim());   // takes over quietly. A running page is never reloaded
 });
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin) return;
+  if (request.mode !== 'navigate') return event.respondWith(openFile(request, url));
+  const fetching = url.searchParams.has('good') ? null : download().catch(() => {});
+  event.waitUntil(fetching);
+  event.respondWith(openPage(request, fetching));
+});
 
-  const page = request.mode === 'navigate';
-  const key = page ? new URL('./', self.registration.scope).href : url.origin + url.pathname;
-
-  const network = (async () => {
-    const answer = await fetch(page ? key : request.url, { cache: 'no-cache' });
-    if (answer.ok) {
-      const cache = await caches.open(CACHE);
-      await cache.put(key, answer.clone());
-    }
-    return answer;
-  })();
-  event.waitUntil(network.catch(() => {}));
-
-  event.respondWith((async () => {
-    const saved = await caches.match(key);
-    if (!saved) return network;
-    if (Date.now() < slowUntil) return saved;
-    const tooSlow = new Promise((resolve) => setTimeout(resolve, PATIENCE, 'slow'));
-    const answer = await Promise.race([network.catch(() => null), tooSlow]);
-    if (answer === 'slow') { slowUntil = Date.now() + 30000; return saved; }
-    return answer?.ok ? answer : saved;
-  })());
+// The app says it has started, so the set it runs on is good.
+self.addEventListener('message', (event) => {
+  if (event.data !== 'started') return;
+  event.waitUntil(write(({ now, next }) => (now ? { good: now, next: next === now ? null : next } : {})));
 });

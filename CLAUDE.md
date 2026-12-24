@@ -13,12 +13,14 @@ Quotes and facts live in rests only. Dares live on the last screen and as one li
 
 ## The repo is public
 Never commit the owner's name, logs, exports or pain answers, or anyone else's name. The owner's
-"Say it" lines stay on the phone. No place names next to dates in `plan.js`.
+"Say it" lines stay on the phone. No place names next to dates in `plan.js`,
+and no dates in `deck.js`: `afterDays` counts from the first open, which only the phone knows.
 
 ## Stack
 - Plain HTML, CSS, ES modules. No framework, no build step, no runtime dependencies, no package.json.
 - Vercel serves `main` as it is. The owner edits `plan.js` on a phone, so whatever is on `main` must run.
 - `plan.js` all training data, with comments for a non-programmer. `deck.js` all cards and dares.
+  `planMistake` in `engine.js` checks the plan at every start, so teach it any new kind of entry.
   `engine.js` pure logic: no DOM, no storage, time comes in as `now`. `app.js` screens, sound, wake lock.
   `store.js` saving. `sprites.js` turtle and scene. `sw.js` offline.
 - A new file must be added to `FILES` in `sw.js` (a test checks). Editing a file needs no version bump.
@@ -28,6 +30,8 @@ Never commit the owner's name, logs, exports or pain answers, or anyone else's n
 - `node tests/browser.mjs [folder]` plays the app and shows every card at 390 x 844 and 375 x 667. It can
   save screenshots.
   Needs Playwright on the computer. Look at the screenshots.
+- `node tests/safari.mjs [folder]` plays updates, a typo in `plan.js`, no internet and the longest cards in Safari's
+  engine. Needs `apt install webkit2gtk-driver xvfb dbus-daemon`. Not an iPhone, but it catches what Chrome never shows.
 
 ## iPhone facts
 - No scheduled notifications without a push server. Don't try. The reminder is a phone alarm.
@@ -38,7 +42,13 @@ Never commit the owner's name, logs, exports or pain answers, or anyone else's n
 - Sound unlocks on a tap. `navigator.audioSession.type` is "ambient", or "playback" with
   "Beep in silent mode". iOS can leave a sound context stuck, so a tap may build a new one.
 - Safe-area padding, no zoom, no pull to refresh, no text selection on buttons.
-- Service worker: network first, saved copy as fallback. Never reload the page during a session.
+- Service worker: every start downloads all files as one set and uses only a complete set. When a new set does
+  not start, the app goes back to the last one that did and Home says what is wrong. The page may reload itself
+  only before the app has started, never during a session.
+- Never use `modulepreload`. Safari then keeps the old `plan.js` in memory and runs it with the new `app.js`.
+- iOS may ignore `orientation` in the manifest, so the phone on its side has its own layout at the end of `style.css`.
+  There a card may go down to 18 px.
+- Safari allows about 5 MB, and one curly quote makes every letter count double. `store.js` takes care of that.
 
 ## Screens
 - Home is the only screen with a choice. After a missed training day the floor is the big button.
@@ -64,7 +74,7 @@ Never commit the owner's name, logs, exports or pain answers, or anyone else's n
   "Lost it" (back next session). Skipping counts as neither.
 - A posture move done in a rest is skipped in the posture block. Posture cards must never tire the next set.
 - With a sore wrist no card puts weight on the hands (`onHands: true` in `deck.js`).
-- Everything on a card screen is 22 px or larger. The text shrinks to fit, never below that.
+- With the phone upright, everything on a card screen is 22 px or larger. The text shrinks to fit, never below that.
 
 ## What counts
 - A try: one kick-up, heel pull, planche set, HSPU set, dare done, later one climb. 0 s counts like 10 s.

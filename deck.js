@@ -204,7 +204,8 @@ export const DECK = {
 // One of these shows on the last screen of every session.
 // It should make someone's day lighter, mine or theirs.
 // It never embarrasses or tricks anyone.
-// from: '2027-01-25' keeps a dare out until that day.
+// afterDays: 32 keeps a dare out until 32 days after the app was first opened.
+// (No dates here. This file is public.)
 export const DARES = [
   { id: 'd-serious-memo', text: 'Send a friend a very serious voice memo about a very small problem.' },
   { id: 'd-true-compliment', text: 'Text someone one true compliment. No setup, no follow-up.' },
@@ -237,12 +238,12 @@ export const DARES = [
   { id: 'd-untold-story', text: "Tell someone a story you've never told them." },
   { id: 'd-just-fun', text: 'Do one thing purely for fun that produces nothing.' },
 
-  { id: 'd-unpolished-question', text: "Ask one question in class before you've finished polishing it.", from: '2027-01-25' },
-  { id: 'd-seen-three-times', text: "Introduce yourself to someone you've seen at least three times.", from: '2027-01-25' },
-  { id: 'd-new-route', text: "Walk a route on campus you've never taken.", from: '2027-01-25' },
-  { id: 'd-kind-disagree', text: 'Disagree out loud, kindly, once today.', from: '2027-01-25' },
-  { id: 'd-half-idea', text: 'Share one half-formed idea in a group and let others build on it.', from: '2027-01-25' },
-  { id: 'd-reach-speaker', text: 'At a talk, reach the speaker before the line forms.', from: '2027-01-25' },
-  { id: 'd-sit-somewhere-new', text: "Sit somewhere new and talk to whoever's next to you.", from: '2027-01-25' },
-  { id: 'd-thank-professor', text: 'Thank a professor or TA for one specific thing.', from: '2027-01-25' },
+  { id: 'd-unpolished-question', text: "Ask one question in class before you've finished polishing it.", afterDays: 32 },
+  { id: 'd-seen-three-times', text: "Introduce yourself to someone you've seen at least three times.", afterDays: 32 },
+  { id: 'd-new-route', text: "Walk a route on campus you've never taken.", afterDays: 32 },
+  { id: 'd-kind-disagree', text: 'Disagree out loud, kindly, once today.', afterDays: 32 },
+  { id: 'd-half-idea', text: 'Share one half-formed idea in a group and let others build on it.', afterDays: 32 },
+  { id: 'd-reach-speaker', text: 'At a talk, reach the speaker before the line forms.', afterDays: 32 },
+  { id: 'd-sit-somewhere-new', text: "Sit somewhere new and talk to whoever's next to you.", afterDays: 32 },
+  { id: 'd-thank-professor', text: 'Thank a professor or TA for one specific thing.', afterDays: 32 },
 ];

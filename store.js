@@ -24,14 +24,21 @@ export function load() {
   return main ?? read(BACKUP) ?? fresh();
 }
 
+// Safari gives an app about 5 MB, and one curly quote makes every letter count double.
+// So those are written as \u2019, which reads back the same.
+const plain = (text) => text.replace(/[^\x00-\xff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
 // Returns false when the phone refuses to save.
 export function save(state) {
+  const text = plain(JSON.stringify(state));
+  const write = () => { localStorage.setItem(KEY, text); mainIsGood = true; return true; };
   try {
     if (mainIsGood) localStorage.setItem(BACKUP, localStorage.getItem(KEY));
-    localStorage.setItem(KEY, JSON.stringify(state));
-    mainIsGood = true;
-    return true;
-  } catch { return false; }
+    return write();
+  } catch {
+    // Full, after many years. Make room, but never by dropping the only good copy.
+    try { localStorage.removeItem(mainIsGood ? BACKUP : KEY); return write(); } catch { return false; }
+  }
 }
 
 export const exportText = (state) => JSON.stringify(state, null, 1);
