@@ -25,7 +25,8 @@ Never commit the owner's name, logs, exports or pain answers, or anyone else's n
 
 ## Check before every push
 - `node --test` (rules, saving, files).
-- `node tests/browser.mjs [folder]` plays the app at 390 x 844 and 375 x 667 and can save screenshots.
+- `node tests/browser.mjs [folder]` plays the app and shows every card at 390 x 844 and 375 x 667. It can
+  save screenshots.
   Needs Playwright on the computer. Look at the screenshots.
 
 ## iPhone facts
@@ -48,10 +49,22 @@ Never commit the owner's name, logs, exports or pain answers, or anyone else's n
   Ground #1B1A3A, text #FFF6E0. 3 px borders, hard corners. No gradients, blur, soft shadows or emoji.
 - Pixelify Sans 700 for titles and big digits, system font for the rest, nothing under 17 px.
 - Sprites are drawn at whole-number scales and move in 2 or 3 steps. Respect reduced motion.
-- A rest of 90 s or more shows one card, except its last 30 s, which only say "Breathe". One swap.
-  Nothing is scored. Posture cards must never tire the next set.
 - A dare makes someone's day lighter. It never embarrasses or tricks anyone.
-- Facts must be true and checked. Quotes must be real.
+
+## Rest cards
+- A rest of 90 s or more shows one card, except its last 30 s, which only say "Breathe". The app picks it.
+  One swap. No menu, no library, no browsing. Nothing is scored.
+- **Never write a quote or a fact from memory.** Find a source, show the owner the link, wait for a yes.
+  The owner's texts in `deck.js` stay exactly as they are: don't fix, shorten or reword them.
+- An `id` in `deck.js` never changes and is never reused. Phones remember them.
+- Planche days: Remember, Posture, Aura, Quote, Fact, Posture, Freestyle, Say it, then whatever I've gone
+  longest without. Other days: Posture, then whatever I've gone longest without.
+- At most one quote and one new fact in a session. Nothing repeats until its pile has run out, dares too.
+- Remember shows only the question. A tap shows the fact with "Had it" (back in 7, 21, then 60 days) and
+  "Lost it" (back next session). Skipping counts as neither.
+- A posture move done in a rest is skipped in the posture block. Posture cards must never tire the next set.
+- With a sore wrist no card puts weight on the hands (`onHands: true` in `deck.js`).
+- Everything on a card screen is 22 px or larger. The text shrinks to fit, never below that.
 
 ## What counts
 - A try: one kick-up, heel pull, planche set, HSPU set, dare done, later one climb. 0 s counts like 10 s.

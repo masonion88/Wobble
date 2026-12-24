@@ -3,55 +3,9 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../engine.js';
 import { WEEKS, BLOCKS, EXERCISES, FLOOR } from '../plan.js';
-import { DECK, DARES } from '../deck.js';
+import { MIN, HOUR, zone, at, newState, days, dice, play, past } from './help.mjs';
 
-const MIN = 60000;
-const HOUR = 60 * MIN;
-const zone = (tz) => { process.env.TZ = tz; };
 beforeEach(() => zone('America/Los_Angeles'));
-
-const at = (day, time = '18:00') => new Date(`${day}T${time}:00`).getTime();
-const newState = (firstOpen = '2026-12-22') => Object.assign(E.fresh(), { firstOpen });
-const days = (from, n) => Array.from({ length: n }, (_, i) => E.addDays(from, i));
-
-// A repeatable "random".
-const dice = (seed) => () => {
-  seed = (seed + 0x6D2B79F5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-
-// Plays a session through on a fake clock. watch(a, now) sees every new screen.
-function play(state, kind, now, { rng = dice(1), watch = () => {}, stopWhen = () => false, seconds = 3 } = {}) {
-  E.start(state, kind, now);
-  for (let guard = 0; state.active && guard < 3000; guard++) {
-    const a = state.active;
-    watch(a, now);
-    if (stopWhen(a, now)) { E.endHere(state, now); break; }
-    const s = a.steps[a.i];
-    if (a.mode === 'rest') now = a.until;
-    else if (a.mode === 'ready') now += 5000;
-    else if (s.type === 'hold') now += s.seconds * 1000;
-    else {
-      now += s.type === 'check' ? s.minutes * MIN : 10000;
-      E.tick(state, now, rng);
-      if (!state.active) break;
-      if (s.type === 'tries') E.logTry(state, seconds, now, rng);
-      else E.done(state, now, rng);
-      continue;
-    }
-    E.tick(state, now, rng);
-  }
-  assert.equal(state.active, null, 'the session ends');
-  return now;
-}
-
-// A session that is already in the list.
-const past = (day, extra = {}) => ({
-  id: `${day}-${Math.random()}`, kind: 'full', day, startedAt: `${day}T18:00:00.000Z`,
-  blocks: [], finished: false, done: [], ms: 0, log: [], swaps: [], pain: 'no', ...extra,
-});
 
 // ================================================================ the plan
 
@@ -260,112 +214,9 @@ test('Home on a rest day, a travel day and a finished day', () => {
 
 // ================================================================ running
 
-test('one card in every long rest and none in short ones, on every day', () => {
-  for (const [i, d] of days('2026-12-22', 40).entries()) {
-    const s = newState();
-    s.lines = ['a line of mine'];
-    s.facts = { 'f-yushan': '2026-12-01' };
-    if (!E.fullSteps(s, d).length) continue;
-    let long = 0;
-    let rest = null;
-    play(s, 'full', at(d), {
-      rng: dice(i + 1),
-      watch: (a, now) => {
-        if (a.mode !== 'rest') { assert.equal(a.card, null); return; }
-        const seconds = (a.until - a.at) / 1000;
-        assert.equal(!!a.card, seconds >= 90, `${d} ${seconds}`);
-        if (!a.card) return;
-        assert.notEqual(rest, a.at, 'one per rest');
-        rest = a.at;
-        long += 1;
-        assert.equal(E.breathing(a, a.until - 30001), false);
-        assert.equal(E.breathing(a, a.until - 30000), true);
-      },
-    });
-    const blocks = E.blocksOn(newState(), d);
-    // 8 tuck planche tries and 3 push-up sets have 7 + 2 long rests. 3 HSPU sets have 2.
-    assert.equal(long, (blocks.includes('planche') ? 9 : 0) + (blocks.includes('hspu') ? 2 : 0), d);
-  }
-});
-
 test('the planche rests add up to 10 to 14 minutes', () => {
   const tuck = E.fullSteps(newState(), '2026-12-23').find((x) => x.ex === 'tuck-planche');
   assert.deepEqual([(tuck.min - 1) * tuck.rest / 60, (tuck.max - 1) * tuck.rest / 60], [10, 14]);
-});
-
-test('the rest-round switch turns cards off', () => {
-  const s = newState();
-  s.settings.cards = false;
-  play(s, 'full', at('2026-12-23'), { watch: (a, now) => { assert.equal(a.card, null); assert.equal(E.breathing(a, now), false); } });
-});
-
-test('a posture move is never repeated in a session', () => {
-  for (let seed = 1; seed <= 60; seed++) {
-    const s = newState();
-    const inRest = [];
-    const inBlock = [];
-    play(s, 'full', at('2026-12-23'), {
-      rng: dice(seed),
-      watch: (a) => {
-        const step = a.steps[a.i];
-        if (a.card?.move) inRest.push(a.card.move);
-        if (a.mode === 'work' && step.block === 'posture') inBlock.push(step.ex);
-      },
-    });
-    const all = [...inRest, ...inBlock];
-    assert.equal(new Set(all).size, all.length, `seed ${seed}: ${all}`);
-    assert.ok(inBlock.includes('ytw-raises'));
-    assert.ok(all.includes('chin-tucks') && all.includes('wall-angels'), 'still done once, somewhere');
-  }
-});
-
-test('a posture card that I swap away or skip at once stays in the posture block', () => {
-  const setup = () => {
-    const s = newState();
-    E.start(s, 'full', at('2026-12-23'));
-    const a = s.active;
-    a.i = a.steps.findIndex((x) => x.ex === 'tuck-planche');
-    a.mode = 'work';
-    let seed = 1;
-    do { E.logTry(s, 5, a.mark, dice(seed++)); if (a.card.move) break; E.undo(s, a.mark); a.cards = []; a.kinds = []; } while (seed < 200);
-    assert.ok(a.card.move);
-    return [s, a, a.card.move, a.at];
-  };
-  const inBlock = (a, move) => a.steps.some((x) => x.block === 'posture' && x.ex === move);
-  let [s, a, move, t] = setup();
-  E.skipRest(s, t + 3000);
-  assert.equal(inBlock(a, move), true);
-  [s, a, move, t] = setup();
-  E.swapCard(s, t + 1000, dice(5));
-  assert.notEqual(a.card.kind, 'posture');
-  assert.deepEqual(a.swaps, ['posture']);
-  const second = a.card.id;
-  E.swapCard(s, t + 2000, dice(5));
-  assert.equal(a.card.id, second, 'only one swap');
-  E.skipRest(s, t + 80000);
-  assert.equal(inBlock(a, move), true);
-  [s, a, move, t] = setup();
-  E.skipRest(s, t + 60000);
-  assert.equal(inBlock(a, move), false);
-});
-
-test('Say it needs my lines, Remember needs a fact from an earlier day', () => {
-  const kinds = (s, day) => {
-    const seen = new Set();
-    for (let seed = 1; seed < 80; seed++) {
-      const copy = structuredClone(s);
-      E.start(copy, 'full', at(day));
-      seen.add(E.pickCard(copy, 0, dice(seed)).kind);
-    }
-    return seen;
-  };
-  const s = newState();
-  assert.deepEqual([...kinds(s, '2026-12-23')].sort(), ['aura', 'fact', 'freestyle', 'posture', 'quote']);
-  s.lines = ['mine'];
-  s.facts = { 'f-shell': '2026-12-23' };
-  assert.equal(kinds(s, '2026-12-23').has('remember'), false);
-  assert.ok(kinds(s, '2026-12-25').has('remember'));
-  assert.ok(kinds(s, '2026-12-25').has('say'));
 });
 
 test('timers follow the clock, not the ticks', () => {
@@ -727,12 +578,4 @@ test('a backup is offered once after every 10th session', () => {
     assert.equal(E.offerBackup(s), false);
   }
   assert.deepEqual(offers, [10, 20]);
-});
-
-test('the deck is well formed', () => {
-  assert.equal(new Set(DECK.freestyle).size, 150);
-  const ids = [...DECK.posture, ...DECK.aura, ...DECK.quote, ...DECK.fact, ...DARES].map((c) => c.id);
-  assert.equal(new Set(ids).size, ids.length);
-  for (const c of DECK.posture) assert.ok(EXERCISES[c.move], c.id);
-  for (const c of DECK.fact) assert.ok(c.ask, c.id);
 });

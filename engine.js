@@ -7,7 +7,7 @@
 import { SETTINGS, PHASES, WEEKS, BLOCKS, FLOOR, EXERCISES } from './plan.js';
 import { DECK, DARES } from './deck.js';
 
-export const VERSION = 1;
+export const VERSION = 2;
 const SEC = 1000;
 const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
@@ -49,8 +49,9 @@ export function fresh() {
     pain: { wrist: null, elbow: null, finger: null, other: null },
     restDays: [],         // days I said something still ached
     phases: [],           // [{ day, week }], changes made in More. week null = by date
-    seen: {},             // how often each card or dare was shown, so they take turns
-    facts: {},            // the day I first said each fact back, for Remember
+    used: {},             // what was already shown from each pile, until the pile runs out
+    last: {},             // when each kind of card was last shown
+    facts: {},            // { id: { due, had, lost, in, asked } }, when each fact comes back as Remember
     lines: [],            // my own "Say it" lines
     backupAt: 0,          // number of sessions when a backup was last offered
     settings: { loud: false, cards: true },
@@ -61,6 +62,13 @@ export function fresh() {
 // STEPS[0] turns version 0 into version 1, and so on. Add to the end, never edit.
 const STEPS = [
   (d) => ({ ...d }),      // version 0 had no version number. The defaults below fill the rest.
+  // Version 1 counted how often each card was shown, and kept one day per fact.
+  ({ seen = {}, facts = {}, ...d }) => ({
+    ...d,
+    used: { freestyle: Object.keys(seen).filter((id) => id.startsWith('word:')).map((id) => id.slice(5)) },
+    facts: Object.fromEntries(Object.entries(facts).map(([id, day]) => [id, { due: day, had: 0 }])),
+    active: d.active ? { ...d.active, turn: 0, card: null } : null,
+  }),
 ];
 
 export function upgrade(old) {
@@ -72,7 +80,7 @@ export function upgrade(old) {
   for (const key of ['sessions', 'didDares', 'restDays', 'phases', 'lines']) {
     if (!Array.isArray(out[key])) out[key] = [];
   }
-  for (const key of ['seen', 'facts']) out[key] = { ...out[key] };
+  for (const key of ['used', 'last', 'facts']) out[key] = { ...out[key] };
   out.sessions = out.sessions.map((s) => ({
     kind: 'full', blocks: [], finished: false, done: [], ms: 0, log: [], swaps: [], pain: null, ...s,
   }));
@@ -315,7 +323,8 @@ export function start(state, kind, now) {
     mode: null, at: now, until: 0,
     card: null, long: false,
     log: [], done: [], swaps: [],
-    moves: [], cards: [], kinds: [],   // posture moves done in rests, cards and kinds shown
+    cards: [], kinds: [],       // cards and kinds shown so far
+    turn: 0, held: null,        // the place in ORDER, and a card kept back by Undo
     ms: 0, mark: now,           // time trained, and since when
     clock: now, timeUp: false,  // the floor's own clock
     undo: null, savedAt: now,
@@ -349,7 +358,8 @@ function rest(state, seconds, now, rng) {
   a.at = now;
   a.until = now + seconds * SEC;
   a.long = seconds >= SETTINGS.cardFrom && state.settings.cards;
-  a.card = a.long ? pickCard(state, now, rng) : null;
+  a.card = !a.long ? null : a.held ? { ...a.held, at: now } : pickCard(state, now, rng);
+  if (a.long) a.held = null;
 }
 
 // Leaves step a.i for good.
@@ -409,11 +419,12 @@ function endRest(state, now) {
   const a = state.active;
   credit(a, now);
   const { card } = a;
-  if (card && now - card.at >= 20 * SEC) {
-    if (card.kind === 'fact') state.facts[card.id] ??= a.day;
-    if (card.move) {
-      a.moves.push(card.move);
-      a.steps = a.steps.filter((s, j) => j < a.i || s.block !== 'posture' || s.ex !== card.move);
+  if (card && now - card.at >= (cardSeconds(card) || 20) * SEC) {
+    if (card.kind === 'fact') state.facts[card.id] ??= { due: a.day, had: 0, in: a.id };
+    if (card.block) {   // done here, so the posture block at the end skips it
+      const same = (s, j) => j >= a.i && s.block === 'posture' && s.ex === card.block;
+      if (card.leaves) a.steps = a.steps.map((s, j) => (same(s, j) ? { ...s, dose: card.leaves } : s));
+      else a.steps = a.steps.filter((s, j) => !same(s, j));
       if (!a.steps[a.i]) return finish(state, now, true);
     }
   }
@@ -460,6 +471,7 @@ export function undo(state, now) {
   a.done.length = a.undo.done;
   a.log.pop();
   a.undo = null;
+  if (a.card) a.held = a.card;   // the same card comes back in the next long rest
   enter(a, now);
 }
 
@@ -544,53 +556,152 @@ export function beep(a, now) {
   if ((a.mode === 'ready' || a.mode === 'rest') && left >= 1 && left <= 3) return `${a.mode}${left}`;
   const s = a.steps[a.i];
   if (a.mode === 'work' && s.type === 'hold' && s.least < s.seconds && left === s.seconds - s.least) return 'least';
+  const c = cardClock(a, now);
+  if (c?.step && c.since < 1) return c.word === 'Hold' ? `card-go${c.step}` : `card-end${c.step}`;
   return null;
 }
 
 // ================================================================ rest cards
 
-export function pickCard(state, now, rng = Math.random, notKind = null) {
-  const a = state.active;
-  const unseen = (c) => !a.cards.includes(c.id);
-  const asked = (id) => a.cards.includes(`remember:${id}`);
-  const pools = {
-    posture: DECK.posture.filter((c) => !a.moves.includes(c.move)),
-    aura: DECK.aura,
-    quote: DECK.quote,
-    fact: DECK.fact.filter((f) => !asked(f.id)),
-    remember: DECK.fact.filter((f) => state.facts[f.id] < a.day && unseen(f))
-      .map((f) => ({ id: `remember:${f.id}`, text: f.ask })),
-    freestyle: DECK.freestyle.map((w) => ({ id: `word:${w}`, text: w })),
-    say: state.lines.map((l) => ({ id: `say:${l}`, text: l })),
-  };
-  let kinds = Object.keys(pools).filter((k) => k !== notKind && pools[k].some(unseen));
-  // Take turns: the kinds shown least in this session come first.
-  const shown = (k) => a.kinds.filter((x) => x === k).length;
-  const least = Math.min(...kinds.map(shown));
-  kinds = kinds.filter((k) => shown(k) === least);
-  if (!kinds.length) return null;
-  const kind = pick(kinds, rng);
-  const card = pickLeastSeen(state, pools[kind].filter(unseen), rng);
-  a.cards.push(card.id);
-  a.kinds.push(kind);
-  return { id: card.id, kind, text: card.text, at: now, ...(card.move && { move: card.move }), ...(card.from && { from: card.from }) };
+// On a planche day the cards come in this order. A kind with nothing to show is passed over.
+const ORDER = ['remember', 'posture', 'aura', 'quote', 'fact', 'posture', 'freestyle', 'say'];
+const ONCE = ['quote', 'fact'];   // at most one of these in a session
+
+// A pile is a list of cards that starts again only when all of them were shown.
+// "ok" says which ones fit right now.
+function pile(state, name, cards, ok = () => true) {
+  const used = state.used[name] ?? [];
+  let left = cards.filter((c) => !used.includes(c.id));
+  if (left.length) return { name, cards, left: left.filter(ok) };
+  left = cards.filter(ok);
+  return { name, cards, left: left.length > 1 ? left.filter((c) => c.id !== used.at(-1)) : left };
 }
 
-function pickLeastSeen(state, list, rng) {
-  const times = (c) => state.seen[c.id] ?? 0;
-  const least = Math.min(...list.map(times));
-  const card = pick(list.filter((c) => times(c) === least), rng);
-  state.seen[card.id] = least + 1;
+function use(state, { name, cards }, id) {
+  const used = state.used[name] ?? [];
+  state.used[name] = [...(cards.every((c) => used.includes(c.id)) ? [] : used.filter((x) => x !== id)), id];
+}
+
+function draw(state, from, rng) {
+  const card = pick(from.left, rng);
+  use(state, from, card.id);
   return card;
 }
 
+// Facts whose question is due: just lost ones first, then the ones not asked for longest,
+// so a question I skip does not block the others.
+function dueFacts(state) {
+  const a = state.active;
+  const mine = (f) => state.facts[f.id];
+  return DECK.fact
+    .filter((f) => mine(f) && mine(f).in !== a.id && mine(f).due <= a.day)
+    .sort((f, g) => !!mine(g).lost - !!mine(f).lost
+      || (mine(f).asked ?? 0) - (mine(g).asked ?? 0) || mine(f).due.localeCompare(mine(g).due))
+    .map((f) => ({ id: `remember:${f.id}`, of: f.id, text: f.ask, fact: f.text }));
+}
+
+function pilesNow(state, now) {
+  const a = state.active;
+  const sore = wristOn(state, a.day);
+  const safe = (cards) => cards.filter((c) => !sore || !c.onHands);
+  const unseen = (c) => !a.cards.includes(c.id);
+  const inTime = (c) => now + (cardSeconds(c) + SETTINGS.breathe) * SEC <= a.until;
+  const words = (list) => list.map((text) => ({ id: text, text }));
+  const piles = {
+    remember: { left: dueFacts(state).filter((c) => unseen(c) && unseen({ id: c.of })) },
+    posture: pile(state, 'posture', safe(DECK.posture), (c) => unseen(c) && inTime(c)),
+    aura: pile(state, 'aura', safe(DECK.aura), unseen),
+    quote: pile(state, 'quote', DECK.quote, unseen),
+    fact: pile(state, 'fact', DECK.fact, (c) => unseen(c) && unseen({ id: `remember:${c.id}` })),
+    freestyle: pile(state, 'freestyle', words(DECK.freestyle), unseen),
+    say: pile(state, 'say', words(state.lines), unseen),
+  };
+  for (const kind of ONCE) if (a.kinds.includes(kind)) piles[kind].left = [];
+  return piles;
+}
+
+export function pickCard(state, now, rng = Math.random, notKind = null) {
+  const a = state.active;
+  const piles = pilesNow(state, now);
+  const ready = (kind) => kind !== notKind && piles[kind].left.length > 0;
+  let kind = null;
+  if (a.blocks.includes('planche')) {
+    while (!kind && a.turn < ORDER.length) {
+      const next = ORDER[a.turn];
+      a.turn += 1;
+      if (ready(next)) kind = next;
+    }
+  } else if (!a.kinds.length && ready('posture')) kind = 'posture';
+  // Other days, and rests after the end of the order: the kind I've gone longest without.
+  const when = (k) => state.last[k] ?? 0;
+  kind ??= [...new Set(ORDER)].filter(ready).sort((x, y) => when(x) - when(y))[0];
+  if (!kind) return null;
+  let card;
+  if (kind === 'remember') {
+    [card] = piles.remember.left;
+    Object.assign(state.facts[card.of], { asked: now, lost: false });
+    use(state, piles.fact, card.of);     // no need to tell me the same fact again this round
+  } else card = draw(state, piles[kind], rng);
+  state.last[kind] = now;
+  a.cards.push(card.id);
+  a.kinds.push(kind);
+  return { ...card, kind, at: now };
+}
+
+const cardUp = (a, now) => a?.mode === 'rest' && a.card && !breathing(a, now);
+
 export function swapCard(state, now, rng = Math.random) {
   const a = state.active;
-  if (a?.mode !== 'rest' || !a.card || a.card.swapped || breathing(a, now)) return;
+  if (!cardUp(a, now) || a.card.swapped || a.card.kind === 'remember') return;
   const other = pickCard(state, now, rng, a.card.kind);
   if (!other) return;
   a.swaps.push(a.card.kind);
   a.card = { ...other, swapped: true };
+}
+
+// ---------------------------------------------------------------- Remember
+
+export function showFact(state, now) {
+  const a = state.active;
+  if (cardUp(a, now) && a.card.kind === 'remember') a.card.open = true;
+}
+
+// "Had it" or "Lost it". Without an answer nothing changes and it stays due.
+export function answerFact(state, had, now) {
+  const a = state.active;
+  if (!cardUp(a, now) || !a.card.open || a.card.answered) return;
+  const f = state.facts[a.card.of];
+  const days = SETTINGS.factDays;
+  f.due = had ? addDays(a.day, days[Math.min(f.had, days.length - 1)]) : a.day;
+  f.had = had ? f.had + 1 : 0;
+  f.lost = !had;
+  f.in = a.id;                 // never again in this session
+  a.card.answered = true;
+}
+
+// Every fact I've had, the newest first, for the sources in More.
+export function factsSoFar(state) {
+  return Object.keys(state.facts).reverse().map((id) => DECK.fact.find((f) => f.id === id)).filter(Boolean);
+}
+
+// ---------------------------------------------------------------- the countdown on a posture card
+
+// How long a card with a countdown takes, 0 for one without.
+const cardSeconds = (c) => (c.seconds ? (SETTINGS.getReady + c.seconds) * (c.sides ?? 1) : 0);
+
+// Which part it is in: getting ready, holding, the other side, done.
+export function cardClock(a, now) {
+  const { card } = a;
+  if (a.mode !== 'rest' || !card?.seconds) return null;
+  const { getReady } = SETTINGS;
+  const total = getReady + card.seconds;
+  const sides = card.sides ?? 1;
+  const passed = (now - card.at) / SEC;
+  const side = Math.min(sides, Math.floor(passed / total));
+  const t = passed - side * total;
+  if (side === sides) return { step: 2 * side, since: t, word: 'Done', left: 0 };
+  if (t < getReady) return { step: 2 * side, since: t, word: side ? 'Other side' : 'Get ready', left: Math.ceil(getReady - t) };
+  return { step: 2 * side + 1, since: t - getReady, word: 'Hold', left: Math.ceil(total - t) };
 }
 
 // ================================================================ after a session
@@ -613,9 +724,9 @@ export function answerPain(state, answer, now, rng = Math.random) {
 }
 
 function dealDare(state, day, rng, notId = null) {
-  const list = DARES.filter((x) => x.id !== notId);
-  if (!list.length) return;
-  const d = pickLeastSeen(state, list, rng);
+  const dares = pile(state, 'dare', DARES.filter((d) => !d.from || d.from <= day), (d) => d.id !== notId);
+  if (!dares.left.length) return;
+  const d = draw(state, dares, rng);
   state.dare = { id: d.id, text: d.text, day, swapped: notId !== null };
 }
 

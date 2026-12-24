@@ -35,6 +35,7 @@ export const SETTINGS = {
   changeover: 15,          // seconds between two exercises when one of them runs on the clock
   cardFrom: 90,            // a rest this long (or longer) shows a card
   breathe: 30,             // the last seconds of that rest only say "Breathe"
+  factDays: [7, 21, 60],   // "Had it": the days until a fact is asked again, longer each time
   secondsPerRep: 3,        // used only to work out "About 45 min"
   secondsPerStep: 10,      // used only to work out "About 45 min"
   keepsDayMinutes: 10,     // training this long keeps the day

@@ -194,13 +194,14 @@ function homeButtons(view, now) {
   }
   const { dare, title, big, small, link } = view;
   const go = (kind) => () => begin(kind);
+  const whole = (text) => text.replace(/About (\d+) min/, 'About\u00a0$1\u00a0min');
   return [
     !saving && el('p', null, 'This phone is not saving. Export from More.'),
     dare && el('div.dare', null, el('p', null, dare.text),
       button('', 'Did it', () => { E.didDare(state, Date.now()); keep(); showHome(); })),
     title && el('h1.fill', null, title),
-    big && button('start', [el('strong', null, big.label), el('span', null, big.line.replace(/About (\d+) min/, 'About\u00a0$1\u00a0min'))], go(big.kind)),
-    small && button('large', small.label, go(small.kind)),
+    big && button('start', [el('strong', null, big.label), el('span', null, whole(big.line))], go(big.kind)),
+    small && button('large', whole(small.label), go(small.kind)),
     link && button('link', link.label, go(link.kind)),
     button('link', 'More', showMore),
   ];
@@ -225,6 +226,7 @@ function begin(kind) {
 
 let clock = null;        // the big digits, when they are a clock
 let floorClock = null;
+let moveClock = null;    // the small countdown on a posture card
 let breathes = false;
 let lastBeep = null;
 let stepper = null;      // the seconds in the 10+ stepper, or null
@@ -256,7 +258,7 @@ function beat() {
     return;
   }
   const beep = E.beep(state.active, now);
-  if (beep !== lastBeep && beep) play(beep === 'least' ? 'least' : 'count');
+  if (beep !== lastBeep && beep) play(beep === 'least' || beep.startsWith('card-end') ? 'least' : 'count');
   lastBeep = beep;
   if (E.breathing(state.active, now) !== breathes) showSession();
   paintClocks(now);
@@ -271,6 +273,11 @@ function paintClocks(now) {
     const left = waiting && a.mode === 'work' && s.type === 'hold' ? s.seconds : E.secondsLeft(a, now);
     setDigits(clock, clockText(left, longClock(a, s)));
   }
+  if (moveClock) {
+    const { word, left } = E.cardClock(a, now);
+    setDigits(moveClock.firstChild, `${left}`);
+    moveClock.lastChild.textContent = word;
+  }
   if (floorClock) floorClock.textContent = clockText(E.floorClock(a, waiting ? a.savedAt : now), true);
 }
 
@@ -282,12 +289,16 @@ function showSession() {
   const a = state.active;
   const s = a.steps[a.i];
   clock = null;
+  moveClock = null;
   floorClock = E.floorClock(a, now) === null ? null : el('span.floor-clock');
   breathes = E.breathing(a, now);
+  // A card gets the whole middle, so the rest clock moves up into the bar.
+  const cardIsUp = a.mode === 'rest' && a.card && !breathes;
+  if (cardIsUp) clock = digits('0', 'bar-clock');
 
   const bar = el('div.bar', null,
     a.undo && !waiting ? button('link', a.undo.s === null ? 'Undo' : `Undo ${a.undo.s} s`, () => tap((t) => E.undo(state, t))) : el('span'),
-    floorClock,
+    cardIsUp ? clock : floorClock,
     button('link', 'End here', () => tap((t) => E.endHere(state, t))));
 
   const [middle, controls] = a.mode === 'rest' ? restParts(a, s) : stepParts(a, s);
@@ -297,6 +308,7 @@ function showSession() {
     : [skip, controls];
   show('session', moodOf(a), bar, el('div.middle', null, middle), el('div.controls', null, bottom));
   paintClocks(now);
+  if (cardIsUp) fitCard();
 }
 
 function restParts(a, s) {
@@ -308,8 +320,10 @@ function restParts(a, s) {
     return [[clock, el('h1', null, 'Breathe')], controls];
   }
   if (a.card) {
-    clock = digits('0', 'mid');
-    return [[clock, cardOf(a.card)], controls];
+    const say = (had) => () => tap((t) => E.answerFact(state, had, t));
+    const answers = a.card.open && !a.card.answered && el('div.row', null,
+      button('large.main', 'Had it', say(true)), button('large.main', 'Lost it', say(false)));
+    return [cardOf(a), [answers, controls]];
   }
   clock = digits('0');
   const isTry = s.type === 'tries';
@@ -323,17 +337,37 @@ function restParts(a, s) {
     justKicked ? tryTurtle(E.turtlePose(E.bestKickUp(state)), app.clientHeight > 750 ? 3 : 2) : null, next], controls];
 }
 
-function cardOf(card) {
-  const kind = KINDS[card.kind];
-  const node = button(`card${card.kind === 'freestyle' ? '.word' : ''}`, [
-    el('span.kind', null, kind.title),
-    el('span.text', null, card.text.replace(/(\d) s\b/g, '$1\u00a0s')),
+// Tapping a card swaps it, once. Tapping a Remember card shows the fact.
+function cardOf(a) {
+  const { card } = a;
+  const { title, how } = KINDS[card.kind];
+  const asks = card.kind === 'remember';
+  const hint = asks ? !card.open && 'Tap to check' : !card.swapped && 'Tap to swap';
+  const whole = (text) => text.replace(/(\d) s\b/g, '$1\u00a0s');       // never "45" on one line and "s" on the next
+  const lines = (card.open ? card.fact : card.text).split(' / ');
+  if (E.cardClock(a, Date.now())) moveClock = el('span.move-clock', null, digits('0'), el('span'));
+  const node = button('card', [
+    el('span.top', null, el('span.kind', null, title), hint && el('span.hint', null, hint)),
+    el('span.text', null, lines.length > 1 ? lines.map((l) => el('span.verse', null, l)) : whole(lines[0])),
+    card.dose && el('span.dose', null, whole(card.dose)),
     card.from && el('span.from', null, card.from),
-    kind.how && el('span.how', null, kind.how),
-    !card.swapped && el('span.swap', null, 'Tap to swap'),
-  ], () => { E.swapCard(state, Date.now()); keep(); showSession(); });
-  node.disabled = !!card.swapped;
+    moveClock,
+    how && el('span.how', null, how),
+  ], () => tap((t) => (asks ? E.showFact(state, t) : E.swapCard(state, t))));
+  node.dataset.kind = card.kind;
+  node.disabled = !hint;
   return node;
+}
+
+// The biggest letters that still fit. 22 px is the smallest.
+function fitCard() {
+  const card = app.querySelector('.card');
+  const text = card.querySelector('.text');
+  for (const size of [72, 56, 44, 40, 36, 33, 30, 28, 26, 24, 22]) {
+    if (size > 44 && card.dataset.kind !== 'freestyle') continue;
+    text.style.fontSize = `${size}px`;
+    if (card.offsetHeight <= card.parentElement.clientHeight && text.scrollWidth <= text.clientWidth) return;
+  }
 }
 
 function stepParts(a, s) {
@@ -464,6 +498,12 @@ function showMore() {
       `${Math.round(s.ms / 60000)} min`, tries(E.triesIn(s)),
     ].filter(Boolean).join(', '))));
 
+  // Only the facts I've had, so nothing is given away.
+  const sources = E.factsSoFar(state).map((f) => el('li', null, el('span', null, f.ask, el('br'),
+    f.source.startsWith('https:')
+      ? el('a', { href: f.source, target: '_blank', rel: 'noopener' }, new URL(f.source).hostname)
+      : f.source)));
+
   show('more', 'home',
     el('div.scroll', null,
       el('h1', null, 'More'),
@@ -475,6 +515,7 @@ function showMore() {
       el('h2', null, 'My rest lines'), lines,
       el('h2', null, 'Backup'),
       el('div.row', null, button('large', 'Export', () => exportNow(showMore)), button('large', 'Import', () => file.click())), file,
+      sources.length > 0 && el('details', null, el('summary', null, 'Fact sources'), el('ul', null, sources)),
       el('h2', null, 'Past sessions'),
       past.length ? el('ul', null, past) : el('p', null, 'None yet.')),
     el('div.controls', null, button('large', 'Back', route)));

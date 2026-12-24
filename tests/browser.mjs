@@ -7,6 +7,8 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import * as E from '../engine.js';
+import { DECK, DARES } from '../deck.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -77,8 +79,14 @@ async function phone([width, height, top, bottom], { time, installed = true, wor
           const r = e.getBoundingClientRect();
           if (r.top < box.top - 1 || r.bottom > box.bottom + 1) out.push(`${e.tagName}.${e.className} runs out of the middle`);
         }
-        for (const e of document.querySelectorAll('#app p, #app span, #app button, #app h2')) {
-          if (parseFloat(getComputedStyle(e).fontSize) < 17) out.push(`${e.textContent} is smaller than 17 px`);
+        const smallest = document.querySelector('.card') ? 22 : 17;      // cards are read from the floor
+        const texts = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) {
+          const e = texts.currentNode.parentElement;
+          if (parseFloat(getComputedStyle(e).fontSize) < smallest) out.push(`"${e.textContent}" is smaller than ${smallest} px`);
+        }
+        for (const e of document.querySelectorAll('.card, .card *, .bar *, .controls *')) {
+          if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`${e.tagName}.${e.className} "${e.textContent}" is wider than its box`);
         }
         return out;
       });
@@ -142,7 +150,100 @@ async function play(p, prefix, { stop = () => false, seconds = '3', pause = 0 } 
   throw new Error('the session never ended');
 }
 
+// Puts any card on the screen, in a session that is really running.
+async function withCard(p, card, seconds = 120) {
+  const now = await p.page.evaluate(() => Date.now());
+  const state = Object.assign(E.fresh(), { firstOpen: '2026-12-22', facts: { [card.of]: { due: '2026-12-23', had: 0 } } });
+  E.start(state, 'full', now);
+  const a = state.active;
+  a.i = a.steps.findIndex((s) => s.ex === 'tuck-planche');
+  Object.assign(a, { mode: 'rest', n: 3, until: now + seconds * 1000, long: true, card: { ...card, at: now } });
+  a.undo = { i: a.i, n: 2, done: 2, s: 10 };
+  await p.page.evaluate((text) => localStorage.setItem('wobble', text), JSON.stringify(state));
+  await p.page.reload();
+  await p.tap('Carry on');
+  return p.page.locator('.card');
+}
+
+// Every card there is. Three phones share the work.
+const EVERY = [
+  ...['posture', 'aura', 'quote', 'fact'].flatMap((kind) => DECK[kind].map((c) => ({ ...c, kind }))),
+  ...DECK.fact.map((f) => ({ id: `remember:${f.id}`, of: f.id, kind: 'remember', text: f.ask, fact: f.text })),
+  ...[...DECK.freestyle].sort((x, y) => y.length - x.length).slice(0, 5).map((text) => ({ id: text, kind: 'freestyle', text })),
+  { id: 'say', kind: 'say', text: 'The time I took the wrong night bus with a birthday cake on my knees and had to share it with everyone.' },
+];
+const plain = (text) => text.replaceAll(' / ', '').replaceAll('\u00a0', ' ');
+const everyCard = (part) => async (size) => {
+  const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00' });
+  const p = await open();
+  for (const card of EVERY.filter((_, i) => i % 3 === part)) {
+    const name = `card-${card.kind}-${card.id.replace(/\W+/g, '-')}`;
+    const node = await withCard(p, card);
+    const shows = async (text) => assert.equal(plain(await node.locator('.text').textContent()), plain(text));
+    await shows(card.text);
+    assert.equal(await p.page.locator('.card').count(), 1);
+    if (card.dose) assert.equal(plain(await node.locator('.dose').textContent()), card.dose);
+    if (card.from) assert.equal(await node.locator('.from').textContent(), card.from);
+    assert.equal(await p.page.locator('.move-clock').count(), card.seconds ? 1 : 0);
+    await p.look(name);
+    if (card.kind !== 'remember') continue;
+    assert.equal(await p.page.getByRole('button', { name: 'Had it', exact: true }).count(), 0);
+    assert.ok(!(await p.page.locator('#app').textContent()).includes(card.fact), 'only the question');
+    await p.tap(/Tap to check/);
+    await shows(card.fact);
+    await p.look(`${name}-open`);
+    await p.tap(card.id.length % 2 ? 'Had it' : 'Lost it');
+    assert.equal(await p.page.getByRole('button', { name: 'Had it', exact: true }).count(), 0);
+    await shows(card.fact);
+    assert.equal((await p.saved()).facts[card.of].due, card.id.length % 2 ? '2026-12-30' : '2026-12-23');
+  }
+  await context.close();
+};
+
 const checks = {
+  'every card, 1 of 3': everyCard(0),
+  'every card, 2 of 3': everyCard(1),
+  'every card, 3 of 3': everyCard(2),
+
+  async 'the countdown on a posture card, and the sources in More'(size) {
+    const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00' });
+    const p = await open();
+    const card = await withCard(p, { ...DECK.posture.find((c) => c.id === 'pec-stretch'), kind: 'posture' }, 90);
+    const clock = async () => (await p.page.locator('.move-clock').innerText()).replace(/\s/g, '');
+    const start = (await p.saved()).active.card.at;
+    const until = async (sec) => p.page.clock.runFor(start + sec * 1000 - await p.page.evaluate(() => Date.now()));
+    await p.page.evaluate(() => { window.notes.length = 0; });
+    await until(4.5); assert.equal(await clock(), '1Getready');
+    await until(20.5); assert.equal(await clock(), '10Hold');
+    assert.deepEqual(await p.page.evaluate(() => window.notes), [660]);
+    await until(31.5); assert.equal(await clock(), '4Otherside');
+    await p.look('countdown-other-side');
+    assert.deepEqual(await p.page.evaluate(() => window.notes), [660, 880, 880]);
+    await until(59.5); assert.equal(await clock(), '1Hold');
+    await until(60.5);
+    assert.equal(await card.count(), 0);
+    assert.ok(await p.page.getByText('Breathe').isVisible());
+    await p.tap('End here');
+    await p.tap('No');
+    await p.tap('Done');
+    await p.tap('More');
+    assert.equal(await p.page.getByText('Fact sources').count(), 0, 'no fact yet, so no list');
+    await p.page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('wobble'));
+      for (const id of ['f-twelve-fifths', 'f-hokusai']) s.facts[id] = { due: '2026-12-24', had: 0 };
+      localStorage.setItem('wobble', JSON.stringify(s));
+    });
+    await p.page.reload();
+    await p.tap('More');
+    await p.page.getByText('Fact sources').click();
+    const links = await p.page.locator('details a').evaluateAll((list) => list.map((a) => [a.href, a.target]));
+    assert.deepEqual(links, [[DECK.fact.find((f) => f.id === 'f-hokusai').source, '_blank']]);
+    assert.ok(await p.page.getByText('worked out by hand').isVisible());
+    await p.page.locator('details').scrollIntoViewIfNeeded();
+    await p.look('sources');
+    await context.close();
+  },
+
   async 'a whole session'(size) {
     const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00' });
     const p = await open();
@@ -251,7 +352,10 @@ const checks = {
     const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00' });
     const p = await open();
     await p.tap(/^Start/);
-    await play(p, null, { stop: (s) => s.mode === 'rest' && s.card });
+    await play(p, null, { stop: (s) => s.ex === 'tuck-planche' && s.mode === 'work' });
+    for (const key of ['10+', '+', '+', 'Log it']) await p.tap(key);
+    assert.ok(await p.page.getByText('Undo 12 s').isVisible());
+    await p.look('undo-two-digits');
     const left = () => p.page.locator('.digits').first().getAttribute('data-text');
     const start = await left();
     await p.page.clock.pauseAt(new Date(await p.page.evaluate(() => Date.now() + 40000)));   // no ticks in between
@@ -259,6 +363,24 @@ const checks = {
     const sec = (t) => t.split(':').reduce((m, x) => m * 60 + Number(x), 0);
     const passed = sec(start) - sec(await left());
     assert.ok(passed >= 39 && passed <= 41, `${passed} s passed`);
+    await context.close();
+  },
+
+  async 'the longest dares fit'(size) {
+    const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00' });
+    const p = await open();
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-22' });
+    const now = await p.page.evaluate(() => Date.now());
+    for (let i = 0; i < 10; i++) { E.start(state, 'floor', now - 60000 + i); E.endHere(state, now - 1000); }   // ten, so a backup is offered too
+    for (const dare of [...DARES].sort((x, y) => y.text.length - x.text.length).slice(0, 3)) {
+      state.dare = { id: dare.id, text: dare.text, day: '2026-12-23', swapped: false };
+      for (const after of [{ ...state.after, stage: 'last' }, null]) {
+        await p.page.evaluate((text) => localStorage.setItem('wobble', text), JSON.stringify({ ...state, after }));
+        await p.page.reload();
+        await p.page.getByText(dare.text).waitFor();
+        await p.look(`dare-${dare.id}-${after ? 'last' : 'home'}`);
+      }
+    }
     await context.close();
   },
 

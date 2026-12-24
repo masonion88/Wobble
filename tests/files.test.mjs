@@ -19,7 +19,8 @@ test('the service worker saves every file the app needs', () => {
 
 test('nothing is loaded from another site', () => {
   for (const f of ['index.html', 'style.css', 'app.js', 'engine.js', 'store.js', 'sprites.js', 'plan.js', 'deck.js', 'sw.js']) {
-    assert.ok(!/https?:\/\//.test(read(f)), f);
+    const text = read(f).replace(/^ +source: '[^']*' },$/gm, '');     // links under facts in deck.js, only opened by a tap
+    assert.ok(!/https?:\/\//.test(text), f);
   }
 });
 
