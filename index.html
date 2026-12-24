@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Wobble</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wobble">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1B1A3A">
+  <meta name="robots" content="noindex">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/pixelify-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <link rel="modulepreload" href="engine.js">
+  <link rel="modulepreload" href="plan.js">
+  <link rel="modulepreload" href="deck.js">
+  <link rel="modulepreload" href="store.js">
+  <link rel="modulepreload" href="sprites.js">
+</head>
+<body>
+  <main id="app"></main>
+  <script>
+    // If a typo in plan.js stops the app from starting, say where it is.
+    addEventListener('error', function (e) {
+      if (window.wobbleRuns || !e.message) return;
+      var file = (e.filename || '').split('/').pop();
+      document.getElementById('app').textContent =
+        'Wobble could not start. ' + e.message + (file ? ' (' + file + ', line ' + e.lineno + ')' : '');
+    });
+  </script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
