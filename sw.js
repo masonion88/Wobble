@@ -17,6 +17,8 @@ const FILES = [
   'finds.js',
   'store.js',
   'sprites.js',
+  'scene.js',
+  'wall.js',
   'style.css',
   'manifest.webmanifest',
   'fonts/pixelify-sans-latin-700-normal.woff2',

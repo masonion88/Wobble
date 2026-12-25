@@ -1,9 +1,10 @@
-// sprites.js: the turtle, the scene, and the code that draws them.
+// sprites.js: the turtle, all its poses, and the code that draws a grid.
 // Every letter in a grid is one pixel. "." is see-through.
 
-const COLORS = {
-  W: '#FFFFFF', K: '#1F1A33', G: '#5DB277', D: '#3F8F58',
-  E: '#2F6F45', L: '#9ED87E', P: '#FF9DB8',
+export const COLORS = {
+  W: '#FFFFFF', K: '#1F1A33', G: '#5DB277', D: '#3F8F58', E: '#2F6F45', L: '#9ED87E',
+  P: '#FF9DB8', R: '#FF4FA3', Y: '#FFD93B', O: '#FF8A3D', C: '#FF6B5E', B: '#8FD0F5',
+  N: '#3D5AFE', M: '#8A5A3B', T: '#D9A066', S: '#C9C3D6', A: '#8D86A8', I: '#FFF6E0',
 };
 
 const grid = (text) => text.trim().split('\n');
@@ -144,234 +145,293 @@ WWKLLKWW.......WWKLLKWW
 ..WWWW...........WWWW..
 `);
 
+export const LEAN = grid(`
+.....................................WWWWWWWW...
+..................WWWWWWWWW.........WWKKKKKKWW..
+................WWWKKKKKKKWWW......WWKLLLLLLKWW.
+...............WWKKGGGGGGGKKWW....WWKLLLLLLLLKWW
+..............WWKGGGGGGGGGGGKWW...WKLLLLLLLLLLKW
+.............WWKGGGGGGGGGGGGGKWW..WKLLLLLLLLLLKW
+............WWKGGGGGGGGGGGGGGGKWW.WKLLKKLLKKLLKW
+...........WWKDDDDEEEEEEEEEDDDDKWWWKLLLLLLLLLLKW
+..........WWKDDDDEGGGGGGGGGEDDDDKWWKLLPLKKLPLLKW
+..........WKDDDDDEGGGGGGGGGEDDDDDKWKLLLLKKLLLLKW
+.........WWKDDDDEDGGGGGGGGGDEDDDDKWWKLLLLLLLLKWW
+.........WKDDDDDEDGGGGGGGGGDEDDDDDKKKKLLLLLLKWW.
+.........WKEEEEEDDGGGGGGGGGDDEEEEELLLLKKKKKKWW..
+........WWKDDDDDEDGGGGGGGGGDEDDDDDLLLLKWWWWWW...
+........WKDDDDDDDEGGGGGGGGGEDDDDDDDLLLKW........
+........WKDDDDDDDEGGGGGGGGGEDDDDDDDLLLKW........
+........WKDDDDDDDDEGGGGGGGEDDDDDDDDLLLKW........
+.......WWKEEEEEEEEEEEEEEEEEEEEEEEEELLLKW........
+.....WWWKKEEEEEEEEEEEEEEEEEEEEEEEEELLLKW........
+.WWWWWKKLLLLLLLKKKKKKKKKKKKKLLLLKLLLLLKW........
+WWKKKKLLLLLLLLLKWWWWWWWWWWWKLLLLKLLLLLKW........
+WKLLLLLLLLLLLLKWW.........WKLLLLKLLLLLKW........
+WKLLLLLLLLLLKKWW..........WKLLLLKLLLLLKW........
+WKLLLLLLLLKKWWW...........WKLLLLKLLLLLKW........
+WKLLLLLLKKWWW.............WKLLLLKLLLLLKW........
+WKLLLLLKWWW...............WKLLLLKLLLLLKW........
+WKLLLLLKW.................WKLLLLKLLLLLKW........
+WKLLLLLKW.................WKLLLLKLLLLLKW........
+WKLLLLLKW.................WWKKKKKLLLLLKW........
+WWKKKKKWW..................WWWWWWKKKKKWW........
+.WWWWWWW........................WWWWWWW.........
+`);
+
+export const TUCK = grid(`
+............WWWWWWWWW..........WWWWWWWW...
+..........WWWKKKKKKKWWW.......WWKKKKKKWW..
+.........WWKKGGGGGGGKKWW.....WWKLLLLLLKWW.
+........WWKGGGGGGGGGGGKWW...WWKLLLLLLLLKWW
+.......WWKGGGGGGGGGGGGGKWW..WKLLLLLLLLLLKW
+......WWKGGGGGGGGGGGGGGGKWW.WKLLLLLLLLLLKW
+.....WWKDDDDEEEEEEEEEDDDDKWWWKLLKKLLKKLLKW
+....WWKDDDDEGGGGGGGGGEDDDDKWWKLLLLLLLLLLKW
+....WKDDDDDEGGGGGGGGGEDDDDDKWKLLPLKKLPLLKW
+...WWKDDDDEDGGGGGGGGGDEDDDDKWKLLLLKKLLLLKW
+...WKDDDDDEDGGGGGGGGGDEDDDDDKWKLLLLLLLLKWW
+...WKEEEEEDDGGGGGGGGGDDEEEEEKWWKLLLLLLKWW.
+..WWKDDDDDEDGGGGGGGGGDEDDDDDKWWWKKKKKKWW..
+.WWKDDDDDDDEGGGGGGGGGEDDDDDDDKKKWWWWWWW...
+WWKKDDDDDDDEGGGGGGGGGEDDDDDDDLLLKW........
+WKLLDDDDDDDDEGGGGGGGEDDDDDDDDLLLKW........
+WKLLEEEEEEEEEEEEEEEEEEEEEEEEELLLKW........
+WKLLEEEEEEEEEEEEEEEEEEEEEEEEELLLKW........
+WKLLLLLLLLLKKKKKKKKKKLLLLLKLLLLLKW........
+WKLLLLLLLLLKWWWWWWWWKLLLLLKLLLLLKW........
+WWKKKKKKKKKWW......WKLLLLLKLLLLLKW........
+.WWWWWWWWWWW.......WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WKLLLLLKLLLLLKW........
+...................WWKKKKKWKKKKKWW........
+....................WWWWWWWWWWWWW.........
+`);
+
+export const SPLAT = grid(`
+.....WWWWWWW......WWWWWWW..................
+....WWKKKKKWW....WWKKKKKWW.................
+....WKLLLLLKW....WKLLLLLKW.........WWW.....
+....WKLLLLLKW....WKLLLLLKW........WWKWW....
+....WKLLLLLKW....WKLLLLLKW.......WWKYKWW...
+....WKLLLLLKW....WKLLLLLKW.....WWWKYYYKW...
+....WKLLLLLKW....WKLLLLLKW....WWKWWKYKWW...
+....WKLLLLLKW....WKLLLLLKW...WWKYKWWKWWWW..
+....WKLLLLLKW....WKLLLLLKW...WKYYYKWWWWKWW.
+....WKLLLLLKW....WKLLLLLKW...WWKYKWWWWKYKWW
+.WWWWKLLLLLKWWWWWWKLLLLLKWWW..WWKWW.WKYYYKW
+WWKKKKLLLLLKKKKKKKKLLLLLKKKWW..WWW..WWKYKWW
+WKEEEELLLLLEEEEEEEELLLLLEEEKW........WWKWW.
+WKEEEEEEEEEEEEEEEEEEEEEEEEEKW.........WWW..
+WKDDDDDDDDEGGGGGGGEDDDDDDDDKWWWWWWWWW......
+WKDDDDDDDEGGGGGGGGGEDDDDDDDKWWKKKKKKWW.....
+WKDDDDDDDEGGGGGGGGGEDDDDDDDKWKLLLLLLKWW....
+WWKDDDDDEDGGGGGGGGGDEDDDDDKWKLLLLLLLLKWW...
+.WKEEEEEDDGGGGGGGGGDDEEEEEKKLLLLLLLLLLKW...
+.WKDDDDDEDGGGGGGGGGDEDDDDDKKLLLLLLLLLLKW...
+.WWKDDDDEDGGGGGGGGGDEDDDDKWKLKLKLLKLKLKW...
+..WKDDDDDEGGGGGGGGGEDDDDDKWKLLKLLLLKLLKW...
+..WWKDDDDEGGGGGGGGGEDDDDKWWKLKLKLLKLKLKW...
+...WWKDDDDEEEEEEEEEDDDDKWWWKLLLLKKLLLLKW...
+....WWKGGGGGGGGGGGGGGGKWW.WWKLLLLLLLLKWW...
+.....WWKGGGGGGGGGGGGGKWW...WWKLLLLLLKWW....
+......WWKGGGGGGGGGGGKWW.....WWKKKKKKWW.....
+.......WWKKGGGGGGGKKWW.......WWWWWWWW......
+........WWWKKKKKKKWWW......................
+..........WWWWWWWWW........................
+`);
+
+export const CHEER = grid(`
+.........................WWWWWW............
+........................WWKKKKWW...........
+........................WKLLLLKW...........
+........................WKLLLLKW...........
+........................WKLLLLKWWWWWWWWW...
+........................WKLLLLKWWKKKKKKWW..
+........................WKLLLLKWKLLLLLLKWW.
+........................WKLLLLKKLLLLLLLLKWW
+........................WKLLLLKLLLLLLLLLLKW
+........................WKLLLLKLLLLLLLLLLKW
+.............WWWWWWWWW..WKLLLLKLLLLLLLLLLKW
+...........WWWKKKKKKKWWWWKLLLLKLLLKLLKLLLKW
+..........WWKKGGGGGGGKKWWKLLLLKLLPLKKLPLLKW
+.........WWKGGGGGGGGGGGKWKLLLLKLLLLLLLLLLKW
+.WWWWWWWWWKGGGGGGGGGGGGGKKLLLLKKLLLLLLLLKWW
+WWKKKKKWWKGGGGGGGGGGGGGGGKKKKKWWKLLLLLLKWW.
+WKLLLLLKKDDDDEEEEEEEEEDDDDKWWWWWWKKKKKKWW..
+WKLLLLLKDDDDEGGGGGGGGGEDDDDKWW..WWWWWWWW...
+WKLLLLLDDDDDEGGGGGGGGGEDDDDDKW.............
+WKLLLLLDDDDEDGGGGGGGGGDEDDDDKWW............
+WWKKKKDDDDDEDGGGGGGGGGDEDDDDDKW............
+.WWWWKEEEEEDDGGGGGGGGGDDEEEEEKW............
+...WWKDDDDDEDGGGGGGGGGDEDDDDDKWW...........
+...WKDDDDDDDEGGGGGGGGGEDDDDDDDKW...........
+...WKDDDDDDDEGGGGGGGGGEDDDDDDDKW...........
+...WKDDDDDDDDEGGGGGGGEDDDDDDDDKW...........
+...WKEEEELLLLLEEEEEEEELLLLLEEEKW...........
+...WKEEEELLLLLEEEEEEEELLLLLEEEKW...........
+...WWKKKKLLLLLKKKKKKKKLLLLLKKKWW...........
+....WWWWKLLLLLKWWWWWWKLLLLLKWWW............
+.......WKLLLLLKW....WKLLLLLKW..............
+.......WKLLLLLKW....WKLLLLLKW..............
+.......WKLLLLLKW....WKLLLLLKW..............
+.......WKLLLLLKW....WKLLLLLKW..............
+.......WWKKKKKWW....WWKKKKKWW..............
+........WWWWWWW......WWWWWWW...............
+`);
+
 // ---------------------------------------------------------------- made from the grids above
 
-// Lying in the sun: the standing turtle without its legs, eyes closed.
-export const LIE = [
-  ...STAND.slice(0, 14),
-  STAND[14].replace('LLKLLKLL', 'LKKLKKLL'),
-  ...STAND.slice(15, 18),
+const EMPTY = (g) => '.'.repeat(g[0].length);
+const swap = (g, row, from, to) => g.map((r, y) => (y === row ? r.replace(from, to) : r));
+
+// The body 1 pixel lower: one row less of leg, the feet stay where they are.
+const sink = (g, leg) => [EMPTY(g), ...g.filter((_, y) => y !== leg)];
+export const LEAN2 = sink(LEAN, 26);
+export const TUCK2 = sink(TUCK, 27);
+
+// A blink, and lying down: the standing turtle without its legs.
+export const BLINK = swap(STAND, 14, 'LLKLLKLL', 'LKKLKKLL');
+const down = (g) => [
+  ...g.slice(0, 18),
   'WWKKKKKKKKKKKKKKKKKKKKKKKKKLLLLLKKWW.',
   '.WWWWWWWWWWWWWWWWWWWWWWWWWWKKKKKWWW..',
   '..........................WWWWWWW....',
 ];
+export const LIE = down(BLINK);
+export const LIE2 = sink(LIE, 13);
+export const SIT = down(STAND);          // catching its breath: up, then 1 pixel down
+export const SIT2 = sink(SIT, 13);
 
-// Walking on hands: one hand is up, then the other.
+// One foot or one hand is up, then the other.
 const lift = (g, from, to, by) => g.map((row, y) => {
   if (y < g.length - 5) return row;
-  const above = g[y + by] ?? '.'.repeat(row.length);
+  const above = g[y + by] ?? EMPTY(g);
   return row.slice(0, from) + above.slice(from, to) + row.slice(to);
 });
 export const WALK_LEFT = lift(HANDSTAND, 0, 8, 2);
 export const WALK_RIGHT = lift(HANDSTAND, 15, 23, 2);
+export const STEP_BACK = lift(STAND, 5, 14, 2);
+export const STEP_FRONT = lift(STAND, 16, 25, 2);
+
+// A handstand push-up: everything comes down between the hands, and the hands stay.
+const press = (by) => Array.from({ length: 51 }, (_, y) => {
+  const body = HANDSTAND[y - by] ?? EMPTY(HANDSTAND);
+  if (y < 36) return body;
+  const hands = HANDSTAND[y] ?? EMPTY(HANDSTAND);
+  const middle = (y - by < 46 ? body : hands).slice(7, 16);
+  return hands.slice(0, 7) + middle + hands.slice(16);
+});
+export const PRESS = [press(0), press(2), press(5), press(2)];
 
 // ---------------------------------------------------------------- drawing
 
-export function draw(ctx, sprite, x, y, flip = false) {
-  sprite.forEach((row, r) => {
-    for (let c = 0; c < row.length; c++) {
-      const color = COLORS[row[c]];
-      if (!color) continue;
-      ctx.fillStyle = color;
-      ctx.fillRect(x + (flip ? row.length - 1 - c : c), y + r, 1, 1);
-    }
-  });
-}
-
-// Pictures are painted one pixel per pixel and scaled up by a whole number.
-function canvasOf(width, height, scale) {
+// Every grid is painted once and kept, in its own colors or as a shape in one color, with or without its own edge.
+const painted = new Map();
+export function picture(sprite, flat = '', edge = flat) {
+  if (!painted.has(sprite)) painted.set(sprite, {});
+  const mine = painted.get(sprite);
+  const name = `${flat} ${edge}`;
+  if (mine[name]) return mine[name];
+  const outside = (x, y) => [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => (sprite[y + b]?.[x + a] ?? '.') === '.'));
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  canvas.style.width = `${width * scale}px`;
-  canvas.style.height = `${height * scale}px`;
-  canvas.setAttribute('aria-hidden', 'true');
-  return canvas;
-}
-
-// The poses, as steps of [sprite, sideways shift].
-const LOOPS = {
-  sun: [[LIE, 0]],
-  stand: [[STAND, 0]],
-  wobble: [
-    [STAND, 0], [STAND, 0], [STAND, 0], [KICK, 0], [HANDSTAND, 0], [KICK, 1],
-    [HANDSTAND, 0], [KICK, -1], [KICK, 0], [STAND, 0],
-  ],
-  hold: [[HANDSTAND, 0], [HANDSTAND, 0], [HANDSTAND, 0], [HANDSTAND, 1]],
-  walk: [
-    ...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => [n % 2 ? WALK_LEFT : WALK_RIGHT, n * 3 - 12]),
-    ...[8, 7, 6, 5, 4, 3, 2, 1].map((n) => [n % 2 ? WALK_LEFT : WALK_RIGHT, n * 3 - 12]),
-  ],
-  // Right after a try. At 0 seconds it only gets one leg up.
-  tryStand: [[STAND, 0], [KICK, 0], [KICK, 0], [STAND, 0]],
-  tryWobble: [[STAND, 0], [KICK, 0], [HANDSTAND, 0], [KICK, 0], [STAND, 0]],
-};
-const STILL = { wobble: KICK, walk: HANDSTAND, tryStand: STAND, tryWobble: STAND };
-const STEP_MS = 420;
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// Runs paint(step) now and then every step. Stops when the canvas is gone.
-function animate(canvas, loop, paint, once) {
-  let n = 0;
-  const go = () => paint(loop[Math.min(n, loop.length - 1)], n);
-  go();
-  if (calm() || loop.length === 1) return;
-  const timer = setInterval(() => {
-    if (!canvas.isConnected) return clearInterval(timer);
-    n += 1;
-    if (n >= loop.length) {
-      if (once) return clearInterval(timer);
-      n = 0;
-    }
-    go();
-  }, STEP_MS);
-}
-
-// The small turtle on the rest screen after a kick-up.
-export function tryTurtle(pose, scale) {
-  const loop = pose === 'stand' ? LOOPS.tryStand : pose === 'wobble' ? LOOPS.tryWobble : LOOPS[pose];
-  const canvas = canvasOf(49, 51, scale);
+  canvas.width = sprite[0].length;
+  canvas.height = sprite.length;
   const ctx = canvas.getContext('2d');
-  const name = pose === 'stand' ? 'tryStand' : pose === 'wobble' ? 'tryWobble' : pose;
-  animate(canvas, loop, ([sprite, dx]) => {
-    ctx.clearRect(0, 0, 49, 51);
-    const s = calm() ? STILL[name] ?? sprite : sprite;
-    draw(ctx, s, Math.floor((49 - s[0].length) / 2) + (calm() ? 0 : Math.max(-12, Math.min(12, dx))), 51 - s.length);
-  }, pose === 'stand' || pose === 'wobble');
+  sprite.forEach((row, y) => [...row].forEach((c, x) => {
+    if (!COLORS[c]) return;
+    ctx.fillStyle = !flat ? COLORS[c] : c === 'W' && outside(x, y) ? edge : flat;
+    ctx.fillRect(x, y, 1, 1);
+  }));
+  mine[name] = canvas;
   return canvas;
 }
 
-// ---------------------------------------------------------------- the scene: Taiwan
-// Pale sky, three layers of green mountains, mist between them, a path in front.
+export const draw = (ctx, sprite, x, y, flat, edge) => ctx.drawImage(picture(sprite, flat, edge), Math.round(x), Math.round(y));
 
-const SCENE = {
-  sky: '#CBEAF8', cloud: '#FFFFFF', sun: '#FFD93B', mist: '#EAF7F5',
-  far: ['#B4DCD2', '#9DCDC6'], mid: ['#7FC296', '#63AD85'], near: ['#55A36B', '#3F8F58'],
-  tree: '#2F6F45', grass: '#6BBD7C', tuft: '#3F8F58', path: '#F2DDA8', edge: '#D3B57E', stone: '#C7A66C',
+// ---------------------------------------------------------------- what the turtle does
+
+// Steps of [sprite, sideways shift, shift down], and how long one step takes.
+export const MOVES = {
+  stand: { ms: 450, steps: [[STAND], [STAND], [STAND], [STAND], [STAND], [STAND], [STAND], [BLINK]] },
+  lean: { ms: 700, steps: [[LEAN], [LEAN2]] },
+  tuck: { ms: 700, steps: [[TUCK], [TUCK2]] },
+  handstand: { ms: 700, steps: [[HANDSTAND], [HANDSTAND], [HANDSTAND], [HANDSTAND, 1]] },
+  kick: { ms: 450, steps: [[STAND], [STAND], [KICK], [HANDSTAND], [HANDSTAND], [KICK]], still: KICK },
+  press: { ms: 450, steps: PRESS.map((p) => [p, 0, 1]) },
+  lie: { ms: 900, steps: [[SIT], [SIT2]] },
+  sit: { ms: 900, steps: [[SIT], [SIT2]] },
+  sun: { ms: 1200, steps: [[LIE], [LIE2]] },
+  cheer: { ms: 350, steps: [[CHEER], [CHEER, 0, -2]] },
+  hang: { ms: 900, steps: [[CHEER, 0, -4], [CHEER, 1, -4]] },
+  climb: { ms: 700, steps: [[CHEER, 0, -4], [CHEER, 0, -6]] },
+  // On Home, by the best kick-up hold.
+  wobble: { ms: 420, still: KICK, steps: [[STAND], [STAND], [STAND], [KICK], [HANDSTAND], [KICK, 1], [HANDSTAND], [KICK, -1], [KICK], [STAND]] },
+  hold: { ms: 420, steps: [[HANDSTAND], [HANDSTAND], [HANDSTAND], [HANDSTAND, 1]] },
+  walk: { ms: 420, still: HANDSTAND, steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => [n % 2 ? WALK_LEFT : WALK_RIGHT, n * 3 - 12]) },
 };
 
-// Always the same "random" number for the same place, so the picture never changes.
-const noise = (a, b = 0) => {
-  const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
-  return n - Math.floor(n);
+// The pose for each exercise. Everything else is done standing.
+const POSES = {
+  lean: ['palm-rocks', 'wrist-push-ups', 'scapula-push-ups', 'pike-shrugs', 'planche-lean', 'pseudo-planche-push-ups'],
+  tuck: ['tuck-planche', 'tuck-l-sit'],
+  handstand: ['easy-wall-hold', 'wall-hold', 'heel-pulls'],
+  kick: ['kick-ups', 'cartwheel-bails'],
+  press: ['wall-hspu'],
+  lie: ['hollow-hold', 'back-extension'],
+  hang: ['dead-hang'],
+  climb: ['traverse', 'quiet-drills', 'smooth-v2s', 'v3-projects', 'v4-attempt', 'easy-dynos', 'one-v3'],
 };
+export const poseFor = (ex) => Object.keys(POSES).find((pose) => POSES[pose].includes(ex)) ?? 'stand';
 
-// Mountains as [where 0 to 1, height in pixels, how wide the slopes are].
-function mountains(ctx, w, base, list, [light, dark], seed) {
-  for (const [at, height, slope] of list) {
-    const px = Math.round(at * w);
-    let wide = 0;
-    let spine = 0;
-    for (let y = 0; y < height; y++) {
-      wide += slope * (0.55 + noise(y, seed + px) * 0.9);
-      spine += noise(y, seed) > 0.5 ? 1 : noise(y + 9, seed) > 0.6 ? -1 : 0;
-      const left = px - Math.round(wide);
-      const right = px + Math.round(wide * 1.05) + 1;
-      const middle = Math.max(left, Math.min(right, px + spine));
-      ctx.fillStyle = light;
-      ctx.fillRect(left, base - height + y, middle - left, 1);
-      ctx.fillStyle = dark;
-      ctx.fillRect(middle, base - height + y, right - middle, 1);
-    }
+// How many pixels a pose needs above and below the floor line.
+export const tallOf = (move, act) => (act ? (act.ex === 'tuck-planche' ? 44 : HANDSTAND.length)
+  : Math.max(...MOVES[move].steps.map(([sprite, , dy = 0]) => sprite.length - Math.min(0, dy))));
+
+// One step of a move at a time in ms. Standing still when the phone asks for less motion.
+export function stepOf(move, t, calm) {
+  const { ms, steps, still } = MOVES[move];
+  if (calm) return [still ?? steps[0][0], 0, 0];
+  const [sprite, dx = 0, dy = 0] = steps[Math.floor(t / ms) % steps.length];
+  return [sprite, dx, dy];
+}
+
+// The turtle acts out the last try. t is the time since the try was logged.
+// Gives back null when it is over, and the turtle sits down.
+export const FALL_AT = 950;
+export const UP_AT = 800;
+export function actOut({ ex, s }, t, calm) {
+  const tuck = ex === 'tuck-planche';
+  const up = tuck ? TUCK : HANDSTAND;
+  if (s === 0) {
+    if (calm) return t < 5000 ? { sprite: SPLAT, burst: true } : null;
+    if (t < 450) return { sprite: STAND };
+    if (t < 750) return { sprite: tuck ? TUCK : KICK };
+    if (t < FALL_AT) return { sprite: tuck ? TUCK2 : KICK, dx: 2 };
+    if (t < 4600) return { sprite: SPLAT, burst: true };
+    return t < 5200 ? { sprite: STAND } : null;
   }
+  const end = UP_AT + Math.min(s, 8) * 1000;
+  if (calm) return t < end ? { sprite: up } : null;
+  if (t < 450) return { sprite: STAND };
+  if (t < UP_AT) return { sprite: tuck ? TUCK2 : KICK };
+  if (t < end) return { sprite: up, dx: [0, 1, 0, -1][Math.floor((t - UP_AT) / 250) % 4] };
+  return t < end + 500 ? { sprite: tuck ? STAND : KICK } : null;
 }
 
-function mist(ctx, w, y, rows, seed) {
-  ctx.fillStyle = SCENE.mist;
-  for (let r = 0; r < rows; r++) {
-    const edge = Math.min(r, rows - 1 - r);        // ragged at the rim, solid inside
-    for (let x = 0; x < w; x += 6) {
-      const gone = [0.62, 0.3, 0][edge] ?? 0;
-      if (noise(Math.floor(x / 6) + edge * 3, seed + r) < gone) continue;
-      ctx.fillRect(x, y + r, 6, 1);
-    }
-  }
-}
-
-function trees(ctx, w, base, seed) {
-  ctx.fillStyle = SCENE.tree;
-  for (let x = 1; x < w; x += 5) {
-    const tall = 3 + Math.floor(noise(x, seed) * 4);
-    const cx = x + Math.floor(noise(x, seed + 1) * 3);
-    for (let r = 0; r < tall; r++) {
-      const half = Math.floor(r / 2);
-      ctx.fillRect(cx - half, base - tall + r, half * 2 + 1, 1);
-    }
-  }
-}
-
-function cloud(ctx, x, y) {
-  ctx.fillStyle = SCENE.cloud;
-  ctx.fillRect(x + 4, y, 6, 1);
-  ctx.fillRect(x + 2, y + 1, 11, 1);
-  ctx.fillRect(x, y + 2, 17, 2);
-}
-
-function sun(ctx, x, y) {
-  ctx.fillStyle = SCENE.sun;
-  ctx.fillRect(x - 3, y - 5, 7, 11);
-  ctx.fillRect(x - 5, y - 3, 11, 7);
-  ctx.fillRect(x - 4, y - 4, 9, 9);
-  for (const [dx, dy] of [[8, 0], [-8, 0], [0, 8], [0, -8], [6, 6], [-6, 6], [6, -6], [-6, -6]]) {
-    ctx.fillRect(x + dx, y + dy, 1, 1);
-  }
-}
-
-function land(w, h, ground) {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = SCENE.sky;
-  ctx.fillRect(0, 0, w, h);
-  const foot = ground - 5;                       // where the near hills meet the grass
-  cloud(ctx, Math.round(w * 0.55), foot - 72);
-  cloud(ctx, Math.round(w * 0.03), foot - 52);
-  mountains(ctx, w, foot, [[0.2, 44, 0.75], [0.8, 48, 0.7], [0.5, 55, 0.72]], SCENE.far, 3);
-  mist(ctx, w, foot - 33, 7, 11);
-  mountains(ctx, w, foot, [[0.02, 33, 0.8], [0.66, 30, 0.9], [0.98, 36, 0.8], [0.34, 27, 1]], SCENE.mid, 7);
-  mist(ctx, w, foot - 19, 7, 23);
-  mountains(ctx, w, foot, [[0.84, 18, 1.5], [0.12, 20, 1.3], [0.5, 11, 2.6]], SCENE.near, 5);
-  trees(ctx, w, foot + 1, 2);
-  ctx.fillStyle = SCENE.grass;
-  ctx.fillRect(0, foot, w, h - foot);
-  ctx.fillStyle = SCENE.edge;
-  ctx.fillRect(0, ground - 3, w, h);
-  ctx.fillStyle = SCENE.path;
-  ctx.fillRect(0, ground - 2, w, 8);
-  ctx.fillStyle = SCENE.edge;
-  ctx.fillRect(0, ground + 6, w, 1);
-  ctx.fillStyle = SCENE.grass;
-  ctx.fillRect(0, ground + 7, w, h);
-  for (let x = 0; x < w; x += 7) {
-    ctx.fillStyle = SCENE.stone;
-    ctx.fillRect(x + Math.floor(noise(x, 4) * 6), ground - 1 + Math.floor(noise(x, 5) * 6), 2, 1);
-    ctx.fillStyle = SCENE.tuft;
-    const tx = x + Math.floor(noise(x, 6) * 6);
-    ctx.fillRect(tx, ground + 9, 1, 2);
-    ctx.fillRect(tx + 2, ground + 9, 1, 2);
-    ctx.fillRect(tx + 1, ground + 10, 1, 1);
-    if (noise(x, 8) > 0.5) ctx.fillRect(tx, foot + 1, 2, 1);
-  }
-  return canvas;
-}
-
-// The whole picture on Home. width and height are in screen points.
-export function scene(width, height, pose) {
-  const scale = Math.max(2, Math.min(4, Math.floor(height / 88)));
-  const w = Math.ceil(width / scale);
-  const h = Math.ceil(height / scale);
-  const ground = h - 9;
-  const back = land(w, h, ground);
-  const canvas = canvasOf(w, h, scale);
-  const ctx = canvas.getContext('2d');
-  animate(canvas, LOOPS[pose], ([sprite, dx], n) => {
-    ctx.drawImage(back, 0, 0);
-    const s = calm() ? STILL[pose] ?? sprite : sprite;
-    const step = calm() ? 0 : dx;
-    if (pose === 'sun') sun(ctx, w - 16, ground - 68);
-    const flip = pose === 'walk' && !calm() && n > 7;
-    draw(ctx, s, Math.floor((w - s[0].length) / 2) + step, ground + 3 - s.length, flip);
-  });
-  return canvas;
+// On Home, now and then: up, over, and back on its feet. t is the time since it began.
+export const TUMBLE_MS = 4200;
+export function tumble(t, upright) {
+  if (t < 400) return [KICK, 0];
+  if (t < 700) return [upright ? HANDSTAND : KICK, 1];
+  if (t < 900) return [KICK, 2];
+  if (t < 3300) return [SPLAT, 0];
+  return [t < 3600 ? BLINK : STAND, 0];
 }

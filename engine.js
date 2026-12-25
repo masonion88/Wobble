@@ -391,17 +391,17 @@ export function turnFind(state, id) {
   if (mine) mine.turn = (mine.turn + 15) % 360;
 }
 
-// Where a new sticker lands until I drag it: the spot with the most room around it.
+// Where a new sticker lands until I drag it: every sticker pushes it away, near ones much more.
 // "shape" is how much taller than wide the wall is.
 export function freeSpot(state, shape = 1.6) {
   const others = onWall(state);
   if (!others.length) return { x: 0.5, y: 0.45 };
   let best = null;
-  for (let row = 0; row < 9; row++) {
-    for (let col = 0; col < 6; col++) {
-      const spot = { x: 0.14 + col * 0.144, y: 0.1 + row * 0.1 };
-      const room = Math.min(...others.map((f) => Math.hypot(f.x - spot.x, (f.y - spot.y) * shape)));
-      if (!best || room > best.room + 1e-9) best = { ...spot, room };
+  for (let row = 0; row <= 16; row++) {
+    for (let col = 0; col <= 12; col++) {
+      const spot = { x: 0.14 + col * 0.06, y: 0.1 + row * 0.05 };
+      const push = others.reduce((sum, f) => sum + 1 / (Math.hypot(f.x - spot.x, (f.y - spot.y) * shape) ** 3 + 1e-4), 0);
+      if (!best || push < best.push) best = { ...spot, push };
     }
   }
   return { x: best.x, y: best.y };

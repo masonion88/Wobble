@@ -4,7 +4,10 @@ import * as E from './engine.js';
 import { SETTINGS, WEEKS } from './plan.js';
 import { KINDS } from './deck.js';
 import { load, save, share, exportText } from './store.js';
-import { scene, tryTurtle } from './sprites.js';
+import { FINDS } from './finds.js';
+import { paper, homeView, stageView, walkView, findView, plainView, footprints, calm, REVEAL_AT } from './scene.js';
+import { poseFor, tallOf, FALL_AT, UP_AT } from './sprites.js';
+import { wallView, openWall, proof, poster, fileLater, fileNow } from './wall.js';
 
 const wrong = E.planMistake();
 if (wrong) throw new Error(`plan.js: ${wrong}`);     // index.html goes back to the version before
@@ -56,6 +59,7 @@ function show(name, mood, ...kids) {
   document.documentElement.dataset.mood = mood;
   app.className = name;
   app.replaceChildren(...kids.flat(Infinity).filter(Boolean));
+  if (mood === 'home' && name !== 'home') paper(plainView());
 }
 
 const clockText = (sec, long) => (long ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : `${sec}`);
@@ -72,6 +76,33 @@ function setDigits(node, text) {
   node.dataset.length = Math.min(5, text.length);
   node.setAttribute('aria-label', text);
   node.replaceChildren(...[...text].map((c) => el(/\d/.test(c) ? 'b' : 'i', null, c)));
+}
+
+// Cut-out letters, for big moments only. A word never breaks: fitCut() makes them smaller instead.
+const TILES = ['yellow', 'sky', 'ink', 'white', 'sky', 'yellow', 'white', 'ink'];
+const TILTS = [-6, 4, -3, 7, -5, 3, 6, -4, 5, -7];
+function cutout(text) {
+  let n = -1;
+  const words = text.split(' ').map((word) => el('span.word', null, [...word].map((c) => {
+    if (c === '\u00a0') return el('i');         // a gap inside a word
+    n += 1;
+    return el(`b.${TILES[n % TILES.length]}`, { style: `rotate:${TILTS[n % TILTS.length]}deg;translate:0 ${[0, 3, -2, 2, -3][n % 5]}%` }, c);
+  })));
+  return el('h1.cut', { 'aria-label': text }, words);
+}
+function fitCut(node, room, high) {
+  for (let size = 88; size >= 24; size -= 4) {
+    node.style.fontSize = `${size}px`;
+    if ([...node.children].every((word) => word.offsetWidth <= room) && node.offsetHeight <= high) return;
+  }
+}
+
+// Shows something a moment later. Late already: at once.
+function later(node, ms) {
+  if (ms <= 0) return node;
+  node.classList.add('later');
+  setTimeout(() => node.classList.replace('later', 'pop'), ms);
+  return node;
 }
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -113,7 +144,15 @@ const SOUNDS = {
   go: [[1175, 0, 0.4]],
   end: [[784, 0, 0.16], [523, 0.18, 0.4]],
   done: [[523, 0, 0.12], [659, 0.14, 0.12], [784, 0.28, 0.12], [1047, 0.42, 0.45]],
+  step: [[147, 0, 0.04]],
+  step2: [[131, 0, 0.04]],
+  thud: [[131, 0, 0.06], [82, 0.06, 0.14]],
+  slap: [[330, 0, 0.025], [165, 0.025, 0.06]],
+  best: [[523, 0, 0.07], [659, 0.08, 0.07], [784, 0.16, 0.07], [1047, 0.24, 0.07], [1319, 0.32, 0.22]],
+  reveal: [[392, 0, 0.09], [587, 0.1, 0.09], [784, 0.2, 0.09], [1175, 0.3, 0.3]],
 };
+const BEEP = 0.3;                // how loud. The turtle's sounds stay well below the timer.
+const QUIET = { step: 0.05, step2: 0.05, thud: 0.13, slap: 0.12, best: 0.12, reveal: 0.1 };
 
 function play(name) {
   if (!audio) return;
@@ -123,6 +162,7 @@ function play(name) {
 }
 
 function ring(name) {
+  const loud = QUIET[name] ?? BEEP;
   for (const [pitch, start, length] of SOUNDS[name]) {
     const t = audio.currentTime + start;
     const wave = audio.createOscillator();
@@ -130,8 +170,8 @@ function ring(name) {
     wave.type = 'square';
     wave.frequency.value = pitch;
     volume.gain.setValueAtTime(0, t);
-    volume.gain.linearRampToValueAtTime(0.3, t + 0.005);
-    volume.gain.setValueAtTime(0.3, t + length - 0.02);
+    volume.gain.linearRampToValueAtTime(loud, t + 0.005);
+    volume.gain.setValueAtTime(loud, t + length - 0.02);
     volume.gain.linearRampToValueAtTime(0, t + length);
     wave.connect(volume).connect(audio.destination);
     wave.start(t);
@@ -157,11 +197,12 @@ const installed = () => navigator.standalone === true || matchMedia('(display-mo
 function route() {
   if (!installed() && !useHere) return showInstall();
   const now = Date.now();
-  if (state.after?.day === E.dayOf(now)) return state.after.stage === 'pain' ? showPain() : showLast();
+  if (state.after?.day === E.dayOf(now)) return ({ pain: showPain, walk: showWalk, find: showFind, wall: showWall }[state.after.stage] ?? showLast)();
   if (E.openedAgain(state, now)) { waiting = true; return showSession(); }
   E.newDay(state, now);
   where = 'home';
   keep();
+  if (E.waitingFinds(state).length) return showFind();      // found, but not on the wall yet
   showHome();
 }
 
@@ -179,13 +220,16 @@ const sideways = matchMedia('(orientation: landscape) and (max-height: 500px)');
 function showHome() {
   const now = Date.now();
   const view = E.home(state, now);
+  const scene = button('scene', el('span.total', null, digits(`${view.total}`), el('span.tape', null, view.total === 1 ? 'try' : 'tries')), () => showWall());
+  scene.setAttribute('aria-label', `${tries(view.total)}. Open the wall`);
+  const below = el('div.below', null, homeButtons(view, now));
+  show('home', 'home', scene, below);
+  const box = below.getBoundingClientRect();
   const flat = sideways.matches;
-  const height = Math.round(app.clientHeight * (flat ? 1 : 0.45));
-  const width = Math.round(app.clientWidth * (flat ? 0.45 : 1));
-  const top = el('div.scene', { style: `height:${height}px;width:${width}px` },
-    scene(width, height, view.pose),
-    el('div.total', null, digits(`${view.total}`), el('span', null, view.total === 1 ? 'try' : 'tries')));
-  show('home', 'home', top, el('div.below', null, homeButtons(view, now)));
+  paper(homeView({
+    pose: view.pose, ahead: view.ahead?.id, clear: scene.firstChild.getBoundingClientRect().bottom,
+    top: flat ? innerHeight - 24 : box.top, right: flat ? box.left : innerWidth,
+  }));
 }
 
 function homeButtons(view, now) {
@@ -198,7 +242,7 @@ function homeButtons(view, now) {
     };
     return [el('h1', null, question.text), el('div.row', null, button('large', 'Yes', answer(true)), button('large', 'No', answer(false)))];
   }
-  const { dare, title, big, small, link } = view;
+  const { dare, title, big, small, link, tape } = view;
   const go = (kind) => () => begin(kind);
   const whole = (text) => text.replace(/About (\d+) min/, 'About\u00a0$1\u00a0min');
   return [
@@ -206,7 +250,8 @@ function homeButtons(view, now) {
     mistake && el('p.mistake', null, 'The last edit has a mistake, so this is the version before it.', el('br'), mistake),
     dare && el('div.dare', null, el('p', null, dare.text),
       button('', 'Did it', () => { E.didDare(state, Date.now()); keep(); showHome(); })),
-    title && el('h1.fill', null, title),
+    title && el('h1', null, title),
+    tape && el('p.tape.ahead', null, tape),
     big && button('start', [el('strong', null, big.label), el('span', null, whole(big.line))], go(big.kind)),
     small && button('large', whole(small.label), go(small.kind)),
     link && button('link', link.label, go(link.kind)),
@@ -308,29 +353,75 @@ function showSession() {
     cardIsUp ? clock : floorClock,
     button('link', 'End here', () => tap((t) => E.endHere(state, t))));
 
-  const [middle, controls] = a.mode === 'rest' ? restParts(a, s) : stepParts(a, s);
+  const [middle, controls] = a.mode === 'rest' ? restParts(a, s, now) : stepParts(a, s);
   const skip = s.skip && a.mode !== 'over' && button('large', s.skip, () => tap((t) => E.leaveOut(state, t)));
   const bottom = waiting
     ? button('start', el('strong', null, 'Carry on'), () => begin('carry-on'))
     : [skip, controls];
-  show('session', moodOf(a), bar, el('div.middle', null, middle), el('div.controls', null, bottom));
+  show('session', moodOf(a), bar, el('div.middle', null, middle), el('div.controls', null, bottom), footprints(E.triesIn(a), innerWidth - 32 - edge.offsetWidth));
   paintClocks(now);
-  if (cardIsUp) fitCard();
+  setStage(stageOf(a, s));
 }
 
-function restParts(a, s) {
+// What the turtle is doing on this step.
+function stageOf(a, s) {
+  const mood = moodOf(a);
+  if (waiting) return { mood, pose: 'stand' };
+  if (a.mode === 'rest') return { mood, pose: 'sit', act: breathes ? null : a.act };
+  if (a.mode === 'ready') return { mood, pose: 'stand' };
+  if (a.mode === 'over') return { mood, pose: 'cheer' };
+  return { mood, pose: poseFor(s.ex), hold: s.type === 'hold' ? { from: a.at, until: a.at + s.seconds * 1000 } : null };
+}
+
+// Everything behind the words. The turtle gets the room the words leave, at a whole-number scale.
+// The words come first: a big clock gives way only until the turtle is twice its size.
+function setStage({ mood, pose, act = null, hold = null, least = 1 }) {
+  const box = app.querySelector('.stage');
+  const tall = tallOf(pose, act) + 5;
+  const room = () => Math.max(0, Math.min(4, Math.floor(Math.min(box.clientHeight / tall, box.clientWidth / 48))));
+  if (app.querySelector('.card')) fitCard(box, tall);
+  else for (const big of [1, 0.92, 0.84, 0.76, 0.68, 0.6]) { app.style.setProperty('--big', big); if (room() >= 2) break; }
+  const say = box.querySelector('.say');
+  if (say?.matches('.cut')) fitCut(say, box.clientWidth * 0.46, box.clientHeight * 0.8);
+  const scale = room();
+  const { left, width, bottom } = box.getBoundingClientRect();
+  paper(stageView({
+    scale: scale || 3, mood, hold, act, pose: scale >= least ? pose : null,
+    floor: bottom, middle: left + width * (say ? 0.26 : 0.5), moment,
+  }));
+}
+
+// The moment the turtle lands, or is up for longer than ever.
+function moment(what) {
+  if (where !== 'session') return;
+  if (what === 'best') play('best');
+  if (what !== 'fall') return;
+  play('thud');
+  if (!calm()) app.parentElement.animate([[5, 3], [-5, -2], [3, -3], [-2, 2], [0, 0]].map(([x, y]) => ({ transform: `translate(${x}px, ${y}px)`, easing: 'steps(1)' })), 260);
+}
+
+// What the rest says about the last try: a line on tape after 0 seconds, big letters for a new best.
+function reaction({ act }) {
+  if (!act || !(act.line || act.best)) return null;
+  const node = act.line ? el('p.tape', null, act.line) : cutout(`${act.s}\u00a0s`);
+  node.classList.add('say');
+  return later(node, (calm() ? 0 : act.line ? FALL_AT : UP_AT) - (Date.now() - act.at));
+}
+const stage = (...kids) => el('div.stage', null, kids);
+
+function restParts(a, s, now) {
   const controls = el('div.row', null,
     button('large', '+30 s', () => { E.moreRest(state); keep(); showSession(); }),
     button('large', 'Skip', () => tap((t) => E.skipRest(state, t))));
   if (breathes) {
     clock = digits('0');
-    return [[clock, el('h1', null, 'Breathe')], controls];
+    return [[clock, el('h1', null, 'Breathe'), stage()], controls];
   }
   if (a.card) {
     const say = (had) => () => tap((t) => E.answerFact(state, had, t));
     const answers = a.card.open && !a.card.answered && el('div.row', null,
       button('large.main', 'Had it', say(true)), button('large.main', 'Lost it', say(false)));
-    return [cardOf(a), [answers, controls]];
+    return [[cardOf(a, now), stage(reaction(a))], [answers, controls]];
   }
   clock = digits('0');
   const isTry = s.type === 'tries';
@@ -339,20 +430,18 @@ function restParts(a, s) {
     el('h2', null, s.name),
     el('p', null, isTry ? [`Try ${a.n + 1}`, tryRange(s)].join(' ') : setLine(s)),
     !(isTry && a.n > 0) && el('p.cue', null, s.cue));
-  const justKicked = isTry && a.n > 0 && s.ex === 'kick-ups';
-  return [[el('p.state', null, 'Rest'), clock,
-    justKicked ? tryTurtle(E.turtlePose(E.bestKickUp(state)), app.clientHeight > 750 ? 3 : 2) : null, next], controls];
+  return [[el('p.state', null, 'Rest'), clock, next, stage(reaction(a))], controls];
 }
 
 // Tapping a card swaps it, once. Tapping a Remember card shows the fact.
-function cardOf(a) {
+function cardOf(a, now) {
   const { card } = a;
   const { title, how } = KINDS[card.kind];
   const asks = card.kind === 'remember';
   const hint = asks ? !card.open && 'Tap to check' : !card.swapped && 'Tap to swap';
   const whole = (text) => text.replace(/(\d) s\b/g, '$1\u00a0s');       // never "45" on one line and "s" on the next
   const lines = (card.open ? card.fact : card.text).split(' / ');
-  if (E.cardClock(a, Date.now())) moveClock = el('span.move-clock', null, digits('0'), el('span'));
+  if (E.cardClock(a, now)) moveClock = el('span.move-clock', null, digits('0'), el('span'));
   const node = button('card', [
     el('span.top', null, el('span.kind', null, title), hint && el('span.hint', null, hint)),
     el('span.text', null, lines.length > 1 ? lines.map((l) => el('span.verse', null, l)) : whole(lines[0])),
@@ -366,15 +455,21 @@ function cardOf(a) {
   return node;
 }
 
-// The biggest letters that still fit. Upright, 22 px is the smallest one ever needed.
-function fitCard() {
+// The biggest letters that still fit, with the turtle below. Upright, 22 px is the smallest one ever needed.
+function fitCard(box, tall) {
   const card = app.querySelector('.card');
-  if (!card) return;
   const text = card.querySelector('.text');
-  for (const size of [72, 56, 44, 40, 36, 33, 30, 28, 26, 24, 22, 20, 18]) {
-    if (size > 44 && card.dataset.kind !== 'freestyle') continue;
-    text.style.fontSize = `${size}px`;
-    if (card.offsetHeight <= card.parentElement.clientHeight && text.scrollWidth <= text.clientWidth) return;
+  const largest = (turtle) => {
+    for (const size of [72, 56, 44, 40, 36, 33, 30, 28, 26, 24, 22, 20, 18]) {
+      if (size > 44 && card.dataset.kind !== 'freestyle') continue;
+      text.style.fontSize = `${size}px`;
+      if (card.offsetHeight + 12 + turtle <= card.parentElement.clientHeight && text.scrollWidth <= text.clientWidth) return size;
+    }
+    return 0;
+  };
+  for (const [scale, letters] of [[3, 33], [2, 26], [1, 22], [0, 0]]) {
+    box.style.minHeight = `${tall * scale}px`;
+    if (largest(tall * scale) >= letters) return;
   }
 }
 
@@ -385,16 +480,16 @@ function stepParts(a, s) {
 
   if (s.type === 'tries') {
     const line = a.timeUp ? el('p.cue', null, 'Time. Log the last one.') : cue;
-    return [[name, s.dose && el('p.line', null, s.dose),
-      el('div.try', null, el('p', null, 'try'), digits(`${a.n + 1}`, 'mid'), el('p', null, tryRange(s))), line], pad(a)];
+    return [[name, s.dose && el('p.line', null, s.dose), line,
+      el('div.side', null, stage(), el('div.try', null, el('p', null, 'try'), digits(`${a.n + 1}`, 'mid'), el('p', null, tryRange(s))))], pad(a)];
   }
   const line = setLine(s);
-  if (a.mode === 'over') return [[name, el('h1', null, 'Time'), cue], doneButton];
-  if (s.type === 'reps') return [[name, digits(s.reps), line && el('p.line', null, line), cue], doneButton];
-  if (s.type === 'check' && !s.timer) return [[name, cue], doneButton];
+  if (a.mode === 'over') return [[name, el('h1', null, 'Time'), cue, stage()], doneButton];
+  if (s.type === 'reps') return [[name, digits(s.reps), line && el('p.line', null, line), cue, stage()], doneButton];
+  if (s.type === 'check' && !s.timer) return [[name, cue, stage()], doneButton];
   clock = digits('0');
-  if (a.mode === 'ready') return [[name, clock, el('p.line', null, 'Get ready'), el('p.line', null, line), cue], null];
-  return [[name, clock, el('p.line', null, line), cue], doneButton];
+  if (a.mode === 'ready') return [[name, clock, el('p.line', null, 'Get ready'), el('p.line', null, line), cue, stage()], null];
+  return [[name, clock, el('p.line', null, line), cue, stage()], doneButton];
 }
 
 function pad(a) {
@@ -417,15 +512,121 @@ function pad(a) {
 function showPain() {
   stayAwake();
   const { kind, finished } = state.after;
-  const answer = (what) => () => { E.answerPain(state, what, Date.now()); keep(); showLast(); };
+  const answer = (what) => () => { E.answerPain(state, what, Date.now()); keep(); route(); };
+  const word = !finished ? el('h1.huge', null, 'Saved.') : cutout(kind === 'floor' ? 'That counts.' : 'Done.');
   show('pain', 'done',
-    el('div.middle', null,
-      el('h1.huge', null, !finished ? 'Saved.' : kind === 'floor' ? 'That counts.' : 'Done.')),
+    el('div.middle', null, word, stage()),
     el('div.controls', null,
       el('h2', null, 'Any joint pain?'),
       button('large.main', 'No', answer('no')),
       el('div.row', null, button('large', 'Sharp wrist', answer('wrist')), button('large', 'Inside of elbow', answer('elbow'))),
       el('div.row', null, button('large', 'Finger', answer('finger')), button('large', 'Something else aches', answer('other')))));
+  if (finished) fitCut(word, word.parentElement.clientWidth - 12, word.parentElement.clientHeight * 0.55);
+  setStage({ mood: 'done', pose: 'cheer' });
+}
+
+// The turtle walks my tries, one step each. A tap skips to the end, and at the end it goes on by itself.
+let walk = null;
+function showWalk() {
+  const session = state.sessions.find((s) => s.id === state.after.id);
+  const steps = session ? E.triesIn(session) : 0;
+  if (!steps || calm()) return walked();
+  const total = E.totalTries(state);
+  const number = digits(`${total - steps}`);
+  walk = { view: walkView({ steps, ahead: (E.waitingFinds(state)[0] ?? E.nextFind(state))?.id, reaches: E.waitingFinds(state).length > 0, start: Date.now() }), start: Date.now(), number, from: total - steps, at: 0 };
+  const screen = button('scene', el('span.total', null, number, el('span.tape', null, 'tries')), walked);
+  screen.setAttribute('aria-label', 'Skip');
+  show('walk', 'home', screen);
+  paper(walk.view);
+  walk.timer = setInterval(oneStep, 40);
+}
+function oneStep() {
+  if (document.hidden) return;
+  const now = Date.now();
+  const at = walk.view.stepsAt(now);
+  if (at !== walk.at) { walk.at = at; setDigits(walk.number, `${walk.from + at}`); play(at % 2 ? 'step' : 'step2'); }
+  if (now - walk.start >= walk.view.total) walked();
+}
+function walked() {
+  clearInterval(walk?.timer);
+  walk = null;
+  E.walked(state);
+  keep();
+  route();
+}
+
+function showFind() {
+  const mine = E.waitingFinds(state)[0];
+  if (!mine) { E.leaveWall(state); keep(); return route(); }
+  const { name, line } = FINDS.find((f) => f.id === mine.id);
+  const word = cutout(name);
+  const room = el('div.reveal');
+  const start = Date.now();
+  const wait = calm() ? 0 : REVEAL_AT;
+  show('find', 'find',
+    el('div.middle', null, room, later(word, wait), later(el('p.tape', null, line), wait)),
+    el('div.controls', null, button('start', el('strong', null, 'Stick it'), () => {
+      E.stick(state, innerHeight / innerWidth * 0.8);
+      keep();
+      if (E.waitingFinds(state).length) return showFind();
+      showWall(mine.id);
+      play('slap');
+    })));
+  fitCut(word, word.parentElement.clientWidth - 12, word.parentElement.clientHeight * 0.4);
+  // Upright it stands above its name, on its side above the button.
+  const flat = innerWidth > innerHeight;
+  const { left, width } = (flat ? app.querySelector('.controls') : room).getBoundingClientRect();
+  const { top, height } = flat ? { top: 0, height: app.querySelector('.controls button').getBoundingClientRect().top } : room.getBoundingClientRect();
+  paper(findView({ id: mine.id, center: left + width / 2, middle: top + height / 2, start, scale: Math.max(2, Math.min(7, Math.floor(Math.min(height, width) / 42))) }));
+  setTimeout(() => { if (room.isConnected) play('reveal'); }, wait);
+}
+
+// The wall. The pictures are made before the tap, because iOS only shares straight from a tap.
+function showWall(fresh = null) {
+  const holder = el('div.wall');
+  const pictures = {};
+  let soon = 0;
+  const wall = {};
+  const today = E.dayOf(Date.now());
+  const kinds = {
+    proof: { label: 'Send proof', make: () => proof(state, wall, Date.now()), name: `wobble-${today}.png` },
+    poster: { label: 'Print it', make: () => poster(state, wall), name: 'wobble-season.png' },
+  };
+  const offered = !E.onWall(state).length ? [] : E.posterReady(state, Date.now()) ? ['proof', 'poster'] : ['proof'];
+  const prepare = () => {
+    clearTimeout(soon);
+    for (const key of offered) delete pictures[key];
+    const mine = soon = setTimeout(async () => {
+      for (const key of offered) {
+        if (!holder.isConnected) return;
+        const file = await fileLater(kinds[key].make(), kinds[key].name).catch(() => null);
+        if (file && mine === soon) pictures[key] = file;
+      }
+    }, 300);
+  };
+  const send = (key) => async () => {
+    const { make, name } = kinds[key];
+    const file = pictures[key] ?? fileNow(make(), name);
+    if (navigator.canShare?.({ files: [file] })) {
+      try { return void await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    showPicture(make());
+  };
+  show('wallscreen', 'wall', holder, el('div.controls', null, el('div.row', null,
+    offered.map((key) => button('large', kinds[key].label, send(key))),
+    button('large.main', 'Done', () => { E.leaveWall(state); keep(); route(); }))));
+  paper(wallView());
+  if (!E.onWall(state).length) holder.append(el('p.tape', null, 'Empty, for now.'));
+  Object.assign(wall, openWall(holder, state, { fresh, calm: calm(), dropped: () => play('slap'), changed: () => { keep(); prepare(); } }));
+  prepare();
+}
+
+// No share sheet here: the picture itself, to press and hold.
+function showPicture(canvas) {
+  show('picture', 'home',
+    el('img', { src: canvas.toDataURL('image/png'), alt: 'The wall' }),
+    el('p.line', null, 'Press and hold the picture to save it.'),
+    button('large', 'Back', () => showWall()));
 }
 
 function showLast() {
@@ -436,14 +637,15 @@ function showLast() {
   show('last', 'done',
     el('div.middle', null,
       digits(`${today}`),
-      el('p.line', null, `${today === 1 ? 'try' : 'tries'} today`),
-      el('p.line', null, `${E.totalTries(state)} in all`),
-      dare && el('div.take', null, el('p', null, 'Take this with you'), el('h2', null, dare.text))),
+      el('p.line', null, `${today === 1 ? 'try' : 'tries'} today, ${E.totalTries(state)} in all`),
+      dare && el('div.take', null, el('p', null, 'Take this with you'), el('h2', null, dare.text)),
+      stage()),
     el('div.controls', null,
       backup,
       el('div.row', null,
         dare && !dare.swapped && button('large', 'Another', () => { E.anotherDare(state); keep(); showLast(); }),
         button('large.main', 'Done', () => { E.leaveLast(state); keep(); route(); }))));
+  setStage({ mood: 'done', pose: 'sit' });
 }
 
 // ================================================================ More
@@ -540,9 +742,21 @@ document.addEventListener('visibilitychange', () => {
     if (state.active.day !== E.dayOf(now) && !E.openedAgain(state, now)) return route();
     beat();
     stayAwake();
-  } else if (['home', 'pain', 'last'].includes(where)) route();
+  } else if (['home', 'pain', 'last'].includes(where) || (['walk', 'find', 'wallscreen'].includes(where) && state.after && state.after.day !== E.dayOf(now))) route();
 });
-addEventListener('resize', () => { if (where === 'home') showHome(); else fitCard(); });
+// The phone was turned, or the space around the notch became known a moment late.
+const edge = el('i', { style: 'position:fixed;visibility:hidden;width:calc(var(--left) + var(--right));height:calc(var(--top) + var(--bottom))' });
+document.body.append(edge);
+const edges = () => `${edge.offsetWidth} ${edge.offsetHeight}`;
+let known = edges();
+new ResizeObserver(() => { if (edges() !== known) { known = edges(); layAgain(); } }).observe(edge);
+addEventListener('resize', layAgain);
+function layAgain() {
+  const again = { home: showHome, session: showSession, pain: showPain, last: showLast, find: showFind, wallscreen: showWall }[where];
+  const since = shownAt;                 // the same screen, so a tap right now still counts
+  if (again) again(); else if (where !== 'walk') paper(plainView());
+  shownAt = since;
+}
 document.addEventListener('gesturestart', (e) => e.preventDefault());   // no pinch zoom
 document.addEventListener('touchstart', () => {}, { passive: true });   // lets iOS show pressed buttons
 
