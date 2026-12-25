@@ -4,10 +4,11 @@
 // "state" is the one object that gets saved. Functions that change something
 // change it in place. app.js saves it right after.
 
-import { SETTINGS, PHASES, WEEKS, BLOCKS, FLOOR, EXERCISES } from './plan.js';
+import { SETTINGS, PHASES, SEASON, WEEKS, BLOCKS, FLOOR, EXERCISES } from './plan.js';
 import { DECK, DARES } from './deck.js';
+import { FINDS } from './finds.js';
 
-export const VERSION = 2;
+export const VERSION = 3;
 const SEC = 1000;
 const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
@@ -45,7 +46,8 @@ export function fresh() {
     didDares: [],         // [{ at, day }], one try each
     dare: null,           // { id, text, day, swapped }
     active: null,         // the session that is running
-    after: null,          // { id, day, stage: 'pain' or 'last', finished, kind }
+    after: null,          // { id, day, stage: 'pain', 'walk', 'find', 'wall' or 'last', finished, kind }
+    finds: [],            // [{ id, day, x, y, turn }], the one touched last at the end. x null = not on the wall yet
     pain: { wrist: null, elbow: null, finger: null, other: null },
     restDays: [],         // days I said something still ached
     phases: [],           // [{ day, week }], changes made in More. week null = by date
@@ -69,6 +71,8 @@ const STEPS = [
     facts: Object.fromEntries(Object.entries(facts).map(([id, day]) => [id, { due: day, had: 0 }])),
     active: d.active ? { ...d.active, turn: 0, card: null } : null,
   }),
+  // Version 2 had no finds. giveFinds() hands out the ones for the days already kept.
+  (d) => ({ ...d, finds: [] }),
 ];
 
 export function upgrade(old) {
@@ -77,13 +81,14 @@ export function upgrade(old) {
   const base = fresh();
   const out = { ...base, ...d };
   for (const key of ['pain', 'settings']) out[key] = { ...base[key], ...d[key] };
-  for (const key of ['sessions', 'didDares', 'restDays', 'phases', 'lines']) {
+  for (const key of ['sessions', 'didDares', 'restDays', 'phases', 'lines', 'finds']) {
     if (!Array.isArray(out[key])) out[key] = [];
   }
   for (const key of ['used', 'last', 'facts']) out[key] = { ...out[key] };
   out.sessions = out.sessions.map((s) => ({
     kind: 'full', blocks: [], finished: false, done: [], ms: 0, log: [], swaps: [], pain: null, ...s,
   }));
+  out.finds = out.finds.filter((f) => f && typeof f.id === 'string').map((f) => ({ day: null, x: null, y: null, turn: 0, ...f }));
   if (!out.active?.steps?.[out.active.i]) out.active = null;
   return out;
 }
@@ -112,16 +117,19 @@ export function summary(state) {
 export function planMistake() {
   const number = (x) => Number.isFinite(x) && x >= 0;
   const amount = (x) => number(x) || (Array.isArray(x) && x.length === 2 && x.every(number) && x[0] <= x[1]);
+  const isDay = (d) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d));
   const needs = { hold: ['seconds'], reps: ['reps'], tries: ['tries', 'seconds'], check: ['minutes'] };
 
   for (const [key, x] of Object.entries(SETTINGS)) {
     if (!number(x) && !(Array.isArray(x) && x.length && x.every(number))) return `"${key}" in SETTINGS is not a number.`;
   }
   for (const [i, p] of PHASES.entries()) {
-    if (!/^\d{4}-\d\d-\d\d$/.test(p.from) || Number.isNaN(Date.parse(p.from))) return `"${p.from}" in PHASES is not a date like 2027-01-03.`;
+    if (!isDay(p.from)) return `"${p.from}" in PHASES is not a date like 2027-01-03.`;
     if (!WEEKS[p.week]) return `"${p.week}" in PHASES is not in WEEKS.`;
     if (i && p.from <= PHASES[i - 1].from) return `${p.from} in PHASES has to come after ${PHASES[i - 1].from}.`;
   }
+  for (const key of ['from', 'to']) if (!isDay(SEASON[key])) return `"${SEASON[key]}" in SEASON is not a date like 2027-01-03.`;
+  if (SEASON.to < SEASON.from) return `${SEASON.to} in SEASON has to come after ${SEASON.from}.`;
   for (const [week, list] of Object.entries(WEEKS)) {
     for (const day of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
       if (!Array.isArray(list[day])) return `${day} is missing in the ${week} week.`;
@@ -308,13 +316,15 @@ export function triesOn(state, day) {
     + state.didDares.filter((d) => d.day === day).length;
 }
 
-export function bestKickUp(state) {
+// The longest hold of one exercise, up to and including a day.
+export function bestHold(state, ex, until = '9999') {
   let best = 0;
   for (const s of [...state.sessions, ...(state.active ? [state.active] : [])]) {
-    for (const e of s.log) if (e.ex === 'kick-ups' && e.s > best) best = e.s;
+    if (s.day <= until) for (const e of s.log) if (e.ex === ex && e.s > best) best = e.s;
   }
   return best;
 }
+export const bestKickUp = (state) => bestHold(state, 'kick-ups');
 
 export function turtlePose(best) {
   if (best >= 15) return 'walk';
@@ -345,6 +355,86 @@ export function missedLast(state, today) {
   return false;
 }
 
+// ================================================================ finds
+// One for every kept day, never two, whatever kind of day it was. Nothing takes one away.
+
+const shown = (state) => state.finds.filter((f) => FINDS.some((x) => x.id === f.id));
+export const waitingFinds = (state) => shown(state).filter((f) => f.x === null);   // found, not on the wall yet
+export const onWall = (state) => shown(state).filter((f) => f.x !== null);
+
+// The shape up ahead, or null when all of them are found.
+export const nextFind = (state) => FINDS.find((f) => !state.finds.some((mine) => mine.id === f.id)) ?? null;
+
+// Hands out what is due, the oldest day first. Also catches up on days kept before there were finds.
+export function giveFinds(state) {
+  const had = new Set(state.finds.map((f) => f.day));
+  for (const day of [...new Set(state.sessions.map((s) => s.day))].sort()) {
+    if (had.has(day) || !kept(state, day)) continue;
+    const next = nextFind(state);
+    if (!next) return;
+    state.finds.push({ id: next.id, day, x: null, y: null, turn: 0 });
+  }
+}
+
+const inside = (n) => Math.min(0.95, Math.max(0.05, n));
+
+// x and y are the middle of the sticker, from 0 to 1 across the wall. The one touched last is on top.
+export function moveFind(state, id, x, y) {
+  const mine = state.finds.find((f) => f.id === id);
+  if (!mine) return;
+  Object.assign(mine, { x: inside(x), y: inside(y) });
+  state.finds = [...state.finds.filter((f) => f !== mine), mine];
+}
+
+export function turnFind(state, id) {
+  const mine = state.finds.find((f) => f.id === id);
+  if (mine) mine.turn = (mine.turn + 15) % 360;
+}
+
+// Where a new sticker lands until I drag it: the spot with the most room around it.
+// "shape" is how much taller than wide the wall is.
+export function freeSpot(state, shape = 1.6) {
+  const others = onWall(state);
+  if (!others.length) return { x: 0.5, y: 0.45 };
+  let best = null;
+  for (let row = 0; row < 9; row++) {
+    for (let col = 0; col < 6; col++) {
+      const spot = { x: 0.14 + col * 0.144, y: 0.1 + row * 0.1 };
+      const room = Math.min(...others.map((f) => Math.hypot(f.x - spot.x, (f.y - spot.y) * shape)));
+      if (!best || room > best.room + 1e-9) best = { ...spot, room };
+    }
+  }
+  return { x: best.x, y: best.y };
+}
+
+// "Print it" shows up once the last day of the season is trained or over, and stays.
+export function posterReady(state, now) {
+  const today = dayOf(now);
+  return today > SEASON.to || (today === SEASON.to && state.sessions.some((s) => s.day === today && (s.finished || kept(state, today))));
+}
+
+// What the poster says: everything up to the last day of the season.
+export function season(state) {
+  const { from, to } = SEASON;
+  return {
+    from, to,
+    tries: state.sessions.filter((s) => s.day <= to).reduce((n, s) => n + triesIn(s), 0) + state.didDares.filter((d) => d.day <= to).length,
+    best: bestHold(state, 'kick-ups', to),
+  };
+}
+
+// ================================================================ the turtle acts out a try
+
+const ACTS = ['kick-ups', 'tuck-planche'];
+const FALLS = ['Thud. Counts.', 'Good bail.', 'Gravity won that one.', 'Still a step.', 'The floor is fine.', 'Again.'];
+
+// What the rest after this try shows. Called before the try is written down.
+function reactionTo(state, ex, seconds, now) {
+  if (!ACTS.includes(ex)) return null;
+  const falls = [...state.sessions, state.active].reduce((n, s) => n + s.log.filter((e) => e.s === 0 && ACTS.includes(e.ex)).length, 0);
+  return { ex, s: seconds, at: now, best: seconds > bestHold(state, ex), line: seconds === 0 ? FALLS[falls % FALLS.length] : null };
+}
+
 // ================================================================ a session
 
 export function start(state, kind, now) {
@@ -368,6 +458,7 @@ export function start(state, kind, now) {
     ms: 0, mark: now,           // time trained, and since when
     clock: now, timeUp: false,  // the floor's own clock
     undo: null, savedAt: now,
+    act: null,                  // the try the turtle acts out in this rest
   };
   enter(state.active, now);
 }
@@ -377,6 +468,7 @@ function enter(a, now) {
   a.at = now;
   a.card = null;
   a.long = false;
+  a.act = null;
 }
 
 // Adds the time since the last change, but not hours of a forgotten phone.
@@ -494,6 +586,7 @@ export function logTry(state, seconds, now, rng = Math.random) {
   const s = a?.steps[a.i];
   if (s?.type !== 'tries' || a.mode !== 'work') return;
   a.undo = { i: a.i, n: a.n, done: a.done.length, s: seconds };
+  a.act = reactionTo(state, s.ex, seconds, now);
   note(a, seconds);
   a.n += 1;
   if (a.timeUp) { credit(a, now); return finish(state, now, true); }
@@ -759,8 +852,27 @@ export function answerPain(state, answer, now, rng = Math.random) {
   if (answer === 'elbow') p.elbow = { since: day, asked: null };
   if (answer === 'finger') p.finger = { since: day, from: now };
   if (answer === 'other') p.other = { since: day, asked: null };
-  state.after.stage = 'last';
+  giveFinds(state);
+  state.after.stage = triesIn(session) || waitingFinds(state).length ? 'walk' : 'last';
   dealDare(state, day, rng);
+}
+
+// The walk, then what it found, then the wall, then the dare.
+export function walked(state) {
+  if (state.after?.stage === 'walk') state.after.stage = waitingFinds(state).length ? 'find' : 'last';
+}
+
+export function stick(state, shape) {
+  const [mine] = waitingFinds(state);
+  if (!mine) return;
+  mine.turn = [345, 0, 15][onWall(state).length % 3];
+  const { x, y } = freeSpot(state, shape);
+  moveFind(state, mine.id, x, y);
+  if (state.after) state.after.stage = waitingFinds(state).length ? 'find' : 'wall';
+}
+
+export function leaveWall(state) {
+  if (state.after) state.after.stage = 'last';
 }
 
 function dealDare(state, day, rng, notId = null) {
@@ -883,6 +995,7 @@ export function newDay(state, now) {
   if (a && a.day !== today && !openedAgain(state, now)) file(state, a.savedAt, false);
   if (state.after && state.after.day !== today) state.after = null;
   if (state.dare && state.dare.day !== today) state.dare = null;
+  if (!state.after) giveFinds(state);
 }
 
 // iOS closed the app a moment ago: go straight back to the step.
@@ -895,7 +1008,9 @@ export function home(state, now) {
   const day = kindOfDay(state, today);
   const pose = turtlePose(bestKickUp(state));
   const floorLine = `${FLOOR.minutes} min`;
-  const view = { total: totalTries(state), pose, title: null, big: null, small: null, link: null, dare: dareToday(state, now) };
+  const view = { total: totalTries(state), pose, title: null, big: null, small: null, link: null, dare: dareToday(state, now),
+    ahead: nextFind(state), tape: null };
+  if (view.ahead) view.tape = day === 'rest' ? "It'll wait." : "Something's up ahead.";
 
   const floorBig = { label: 'Just the floor', line: floorLine, kind: 'floor' };
   const floorSmall = { label: `Just the floor, ${floorLine}`, kind: 'floor' };

@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../engine.js';
-import { SETTINGS, PHASES, WEEKS, BLOCKS, EXERCISES, FLOOR } from '../plan.js';
+import { SETTINGS, PHASES, SEASON, WEEKS, BLOCKS, EXERCISES, FLOOR } from '../plan.js';
 import { MIN, HOUR, zone, at, newState, days, dice, play, past } from './help.mjs';
 
 beforeEach(() => zone('America/Los_Angeles'));
@@ -27,6 +27,8 @@ test('a mistake in plan.js is found at the start and said in plain words', () =>
     [PHASES[0], 'from', '2026-13-01', '"2026-13-01" in PHASES is not a date like 2027-01-03.'],
     [PHASES[0], 'from', 'Jan 3', '"Jan 3" in PHASES is not a date like 2027-01-03.'],
     [PHASES[0], 'week', 'flor', '"flor" in PHASES is not in WEEKS.'],
+    [SEASON, 'to', 'Jan 23', '"Jan 23" in SEASON is not a date like 2027-01-03.'],
+    [SEASON, 'to', '2026-12-01', '2026-12-01 in SEASON has to come after 2026-12-25.'],
     [PHASES[1], 'from', PHASES[0].from, `${PHASES[0].from} in PHASES has to come after ${PHASES[0].from}.`],
   ];
   for (const [where, key, value, says] of wrong) {
@@ -358,7 +360,9 @@ test('"End here" saves what I did and asks the same pain question', () => {
   play(s, 'full', at('2026-12-23'), { stopWhen: (a) => a.steps[a.i].ex === 'kick-ups' && a.n === 3 });
   assert.deepEqual([s.after.stage, s.after.finished, E.totalTries(s)], ['pain', false, 8]);
   E.answerPain(s, 'no', at('2026-12-23'), dice(1));
-  assert.equal(s.after.stage, 'last');
+  assert.equal(s.after.stage, 'walk');
+  E.walked(s);
+  assert.equal(s.after.stage, 'find');                      // more than 10 minutes, so the day is kept
   assert.ok(E.dareToday(s, at('2026-12-23')));
 });
 

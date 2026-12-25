@@ -56,6 +56,9 @@ export const PHASES = [
   { from: '2027-01-25', week: 'gym' },     // gym weeks, second gym, to May 11, then it stays here
 ];
 
+// The first season on the wall. When the last day is trained or over, the wall offers "Print it".
+export const SEASON = { from: '2026-12-25', to: '2027-01-23' };
+
 // ---------------------------------------------------------------- weeks
 // The names come from BLOCKS below. An empty list [] is a rest day.
 

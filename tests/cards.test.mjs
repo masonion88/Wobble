@@ -475,7 +475,7 @@ test('a version 1 save keeps its sessions, its words and its facts', () => {
   };
   for (const key of ['used', 'last']) delete old[key];
   const s = E.upgrade(old);
-  assert.equal(s.version, 2);
+  assert.equal(s.version, E.VERSION);
   assert.equal(s.seen, undefined);
   assert.deepEqual(s.used, { freestyle: ['ladder', 'x-ray'] });
   assert.equal(E.totalTries(s), 1);

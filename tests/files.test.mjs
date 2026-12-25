@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { FINDS } from '../finds.js';
 import { STAND, KICK, HANDSTAND, LIE, WALK_LEFT, WALK_RIGHT } from '../sprites.js';
 
 const root = new URL('../', import.meta.url);
@@ -18,7 +19,7 @@ test('the service worker saves every file the app needs', () => {
 });
 
 test('nothing is loaded from another site', () => {
-  for (const f of ['index.html', 'style.css', 'app.js', 'engine.js', 'store.js', 'sprites.js', 'plan.js', 'deck.js', 'sw.js']) {
+  for (const f of readdirSync(root).filter((x) => /\.(js|css|html)$/.test(x))) {
     const text = read(f).replace(/^ +source: '[^']*' },$/gm, '');     // links under facts in deck.js, only opened by a tap
     assert.ok(!/https?:\/\//.test(text), f);
   }
@@ -34,5 +35,24 @@ test('the sprites are clean rectangles', () => {
   for (const [name, g] of Object.entries({ STAND, KICK, HANDSTAND, LIE, WALK_LEFT, WALK_RIGHT })) {
     assert.deepEqual([...new Set(g.map((row) => row.length))], [g[0].length], name);
     assert.ok(/^[.WKGDELP]+$/.test(g.join('')), name);
+  }
+});
+
+test('the finds are clean rectangles with ink around the color and white around the ink', () => {
+  for (const { id, name, line, grid } of FINDS) {
+    assert.ok(id && name && line, id);
+    const [w, h] = [grid[0].length, grid.length];
+    assert.ok(grid.every((row) => row.length === w), id);
+    assert.ok(w <= 36 && h <= 36, `${id} ${w} x ${h}`);
+    assert.ok(/^[.WKGDELPRYOCBNMTSAI]+$/.test(grid.join('')), id);
+    const at = (x, y) => grid[y]?.[x] ?? '.';
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const c = at(x, y);
+        const beside = [at(x + 1, y), at(x - 1, y), at(x, y + 1), at(x, y - 1)];
+        if (c !== '.' && c !== 'W') assert.ok(!beside.includes('.'), `${id}: no white at ${x},${y}`);
+        if (c === 'W' && beside.includes('.')) assert.ok(beside.every((b) => '.WK'.includes(b)), `${id}: no ink at ${x},${y}`);
+      }
+    }
   }
 });

@@ -14,6 +14,7 @@ const FILES = [
   'engine.js',
   'plan.js',
   'deck.js',
+  'finds.js',
   'store.js',
   'sprites.js',
   'style.css',
