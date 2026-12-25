@@ -194,7 +194,7 @@ test('"His lines" are read word for word, and a mistake is said in plain words',
   assert.deepEqual(r.mistakes, ['Line 14: write it like 1/12 | First climbing day.', 'Line 15: write it like 1/12 | First climbing day.']);
   assert.deepEqual(F.readLines('hello\nMorning:\n  “It’s you.” \n').first, ['“It’s you.”']);
   assert.match(F.readLines('hello').mistakes[0], /^Line 1: put MORNING/);
-  assert.match(F.readLines(`NIGHT\n${'x'.repeat(241)}`).mistakes[0], /^Line 2: it is longer than 240/);
+  assert.match(F.readLines(`NIGHT\n${'x'.repeat(161)}`).mistakes[0], /^Line 2: it is longer than 160/);
   assert.deepEqual(F.readLines('').mistakes, []);
 });
 

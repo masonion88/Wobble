@@ -8,7 +8,8 @@ import { dayOf, addDays, weekday, minuteOf, kindOfDay, kept, questionDue } from 
 const MIN = 60000;
 const DAYS = 14;                    // how far ahead he plans, and how long he keeps texting when I never open the app
 export const LATE = 45 * MIN;       // a text this late is never sent. api/_mailbox.js says the same
-export const LONGEST = 240;         // letters in one of his lines
+export const LONGEST = 160;         // letters in one of his lines. The mailbox takes no more
+export const LONGEST_NAME = 24;
 const SLOTS = { first: 'MORNING', second: 'AFTERNOON', last: 'NIGHT' };
 
 // Until I paste mine.
