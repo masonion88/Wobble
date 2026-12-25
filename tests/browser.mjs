@@ -8,20 +8,25 @@ import assert from 'node:assert/strict';
 import * as E from '../engine.js';
 import { DECK, DARES } from '../deck.js';
 import { FINDS } from '../finds.js';
+import * as F from '../future.js';
+import * as M from '../api/_mailbox.js';
+import { fakePhone, world } from './fake-mailbox.mjs';
+import { play as playOn, at, dice } from './help.mjs';
 import { serve } from './serve.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
+process.env.TZ = 'America/Los_Angeles';       // as on the phones below
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 
-const home = await serve();
+const home = await serve({ pages: { '/api/mailbox': '{}' } });
 
 // width, height, and the space the notch and the home bar take
 const SIZES = [[390, 844, 47, 34], [375, 667, 20, 0]];
 const browser = await chromium.launch();
 const problems = [];
 
-async function phone([width, height, top, bottom, side = 0], { time, installed = true, worker = false, url = home.url, breaks = false, calm = false, state = null } = {}) {
+async function phone([width, height, top, bottom, side = 0], { time, installed = true, worker = false, url = home.url, breaks = false, calm = false, state = null, push = null, query = '' } = {}) {
   const context = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
     timezoneId: 'America/Los_Angeles', serviceWorkers: worker ? 'allow' : 'block', reducedMotion: calm ? 'reduce' : 'no-preference',
@@ -44,6 +49,40 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
     });
   }, [installed, top, bottom, side, worker, state && JSON.stringify(state)]);
 
+  // The parts of an iPhone that take texts. The mailbox is the real one, with a fake store and a fake push service.
+  if (push) {
+    push.box = world({ now: new Date(time).getTime(), replies: push.replies });
+    push.me = fakePhone();
+    push.brought = 0;
+    await context.addInitScript(([answer, address]) => {
+      let mine = localStorage.getItem('has an address') && {};
+      const make = (applicationServerKey) => Object.assign(mine = {}, { endpoint: address.endpoint, options: { applicationServerKey }, toJSON: () => address, unsubscribe: async () => { mine = null; localStorage.removeItem('has an address'); } });
+      if (mine) make(Uint8Array.from(atob(localStorage.getItem('has an address')), (c) => c.charCodeAt(0)).buffer);
+      const pushManager = {
+        getSubscription: async () => mine,
+        subscribe: async (o) => { localStorage.setItem('has an address', btoa(String.fromCharCode(...o.applicationServerKey))); return mine ?? make(o.applicationServerKey.buffer); },
+      };
+      Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve({ pushManager }), register: async () => {}, controller: null } });
+      window.PushManager = class {};
+      window.asked = [];
+      window.badge = null;
+      navigator.clearAppBadge = async () => { window.badge = 0; };
+      const permission = () => localStorage.getItem('permission') ?? 'default';
+      window.Notification = class {
+        static get permission() { return permission(); }
+        static async requestPermission() { window.asked.push(navigator.userActivation.isActive); localStorage.setItem('permission', answer); return answer; }
+      };
+    }, [push.answer ?? 'granted', push.me.address]);
+    await context.route('**/api/mailbox', async (route) => {
+      if (push.down) return route.fulfill({ status: 503, body: '{}' });
+      const request = route.request();
+      if (request.method() === 'POST') push.brought += 1;
+      const reply = request.method() === 'GET' ? await M.giveKey(push.box)
+        : await M.take(new Request('https://wobble.example/api/mailbox', { method: 'POST', headers: { origin: 'https://wobble.example' }, body: request.postData() }), push.box);
+      await route.fulfill({ status: reply.status, contentType: 'application/json', body: await reply.text() });
+    });
+  }
+
   const open = async (when = time) => {
     const page = await context.newPage();
     page.setDefaultTimeout(4000);
@@ -51,11 +90,12 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
       page.on('pageerror', (e) => problems.push(`${width}: ${e.message}`));
       page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${width}: ${m.text()}`); });
     }
+    if (push) push.box.clock = new Date(when).getTime();
     if (when) {      // Time stands still and only moves when a check says so. Otherwise a busy computer adds to it.
       await page.clock.install({ time: new Date(when).getTime() - 60000 });
       await page.clock.pauseAt(new Date(when));
     }
-    await page.goto(url);
+    await page.goto(url + query);
     await page.waitForFunction(() => document.getElementById('app').childElementCount > 0);
     await page.evaluate(() => document.fonts.ready);
 
@@ -64,7 +104,7 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
       const bad = await page.evaluate(() => {
         const out = [];
         for (const e of document.querySelectorAll('#app *')) {
-          if (e.closest('.scroll')) continue;
+          if (e.closest('.scroll') || e.parentElement.closest('.letter')) continue;
           const r = e.getBoundingClientRect();
           if (r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)) out.push(`${e.tagName}.${e.className} is off the screen`);
           if (e.matches('button') && !e.matches('.link, .choice') && r.height < 63.5) out.push(`${e.textContent} is only ${r.height} px tall`);
@@ -83,7 +123,7 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
           const e = texts.currentNode.parentElement;
           if (parseFloat(getComputedStyle(e).fontSize) < smallest) out.push(`"${e.textContent}" is smaller than ${smallest} px`);
         }
-        for (const e of document.querySelectorAll('.card, .card *, .bar *, .controls *, .tape')) {
+        for (const e of document.querySelectorAll('.card, .card *, .bar *, .controls *, .tape, .knock, .bubble, .choice')) {
           if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`${e.tagName}.${e.className} "${e.textContent}" is wider than its box`);
         }
         return out;
@@ -340,7 +380,7 @@ const checks = {
     await next.look('question');
     await next.tap('Yes');
     assert.ok(await next.page.getByText('Rest day').isVisible());
-    assert.ok(await next.page.getByText("It'll wait.").isVisible());
+    assert.ok(await next.page.getByRole('button', { name: 'Somebody wants to talk to you.' }).isVisible(), 'the label can hang on a rest day too');
     await next.look('rest-day');
     await context.close();
   },
@@ -435,7 +475,7 @@ const checks = {
     await context.setOffline(false);
     delete site.edits['/engine.js'];
 
-    site.wait = 2200;                                       // slow, 17 files in 3 turns of 6, 6.6 s in all: opens with what it has, takes the new one next time
+    site.wait = 1800;                                       // slow, 19 files in 4 turns of 6, 7.2 s in all: opens with what it has, takes the new one next time
     const start = Date.now();
     await again();
     assert.ok(Date.now() - start < 5500, `${Date.now() - start} ms`);
@@ -577,9 +617,9 @@ const checks = {
       await p.tap('Stick it');
     }
     await p.tap('Done');
-    assert.ok(await p.page.getByText("Something's up ahead.").isVisible());
+    assert.ok(await p.page.getByRole('button', { name: 'Somebody wants to talk to you.' }).isVisible());
     const s = await p.saved();
-    assert.equal(s.version, 3);
+    assert.equal(s.version, 4);
     assert.deepEqual(s.sessions, state.sessions);
     await context.close();
   },
@@ -632,6 +672,13 @@ const checks = {
       assert.equal(await p.page.evaluate(() => document.getAnimations().length), 0, name);
     };
     await still('Home');
+    await p.tap('Somebody wants to talk to you.');
+    assert.equal(await p.page.locator('.untold').textContent(), '', 'his words are there at once');
+    await still('the first question');
+    await p.look('calm-meet');
+    await p.tap('Next');
+    await p.tap('Next');
+    await p.tap('Later');
     await p.tap(/^Start/);
     const state = await p.saved();
     state.active.i = state.active.steps.findIndex((s) => s.ex === 'tuck-planche');
@@ -665,6 +712,290 @@ const checks = {
     await p.tap('Done');
     await p.tap('Done');
     assert.ok(await p.page.getByText("Something's up ahead.").isVisible());
+    await context.close();
+  },
+
+  async 'meeting him: three questions, a test message, the letter'(size) {
+    const push = {};
+    const { context, open } = await phone(size, { time: '2026-12-28T07:00:00-08:00', push });
+    const p = await open();
+    await p.look('knock');
+    await p.tap('Somebody wants to talk to you.');
+    await p.page.clock.runFor(300);
+    assert.equal(await p.page.locator('.bubble > span').first().textContent(), 'What do I cal', 'it types itself out');
+    assert.ok((await p.page.evaluate(() => window.notes)).includes(196), 'with a soft blip');
+    await p.page.locator('.middle').click({ position: { x: 20, y: 20 } });
+    await p.look('meet-name');
+    assert.equal(await p.page.locator('.untold').textContent(), '', 'a tap shows all of it');
+    await p.page.locator('input').fill('  Turtle ');
+    await p.tap('Next');
+    await p.page.clock.runFor(2000);
+    await p.look('meet-time');
+    assert.equal(await p.page.locator('.choice.on').textContent(), '8:00 AM');
+    await p.tap('My own');
+    await p.page.locator('input[type=time]').fill('06:45');
+    await p.look('meet-own-time');
+    await p.tap('9:00 AM');
+    await p.tap('Next');
+    await p.page.clock.runFor(2000);
+    await p.look('meet-text');
+    assert.ok(await p.page.getByText(/^What leaves this phone: .* Nothing else\.$/).isVisible());
+    assert.equal(await p.page.getByRole('button').count(), 1);
+    assert.deepEqual([await p.page.evaluate(() => window.asked), push.brought], [[], 0], 'nothing is asked and nothing is sent before the tap');
+    await p.tap('Text me');
+    await p.page.getByText(/^Write to me/).first().waitFor();
+    assert.deepEqual(await p.page.evaluate(() => window.asked), [true], 'asked straight from the tap');
+    const { notification } = push.me.open(push.box.posts[0].body);
+    assert.deepEqual([notification.title, notification.body], ['Future Turtle', 'It works. See you at 9.']);
+    const box = push.box.store.box;
+    assert.deepEqual([box.messages.length > 20, box.messages[0].title, new Date(box.messages[0].at).toISOString()], [true, 'Future Turtle', '2026-12-28T17:00:00.000Z']);
+    await p.page.clock.runFor(3000);
+    await p.look('letter');
+    await p.page.locator('textarea').fill('I want the full planche. Because it looks like flying.');
+    await p.page.reload();
+    assert.equal((await p.saved()).future.draft, 'I want the full planche. Because it looks like flying.', 'a killed app keeps the draft');
+    await p.tap('More');
+    await p.look('more-met');
+    await p.tap('Future me');
+    await p.look('him');
+    assert.ok(await p.page.getByText(/^The mailbox has his texts until Mon.11.Jan\.$/).isVisible());
+    await p.tap('Write it');
+    await p.tap('Keep it');
+    assert.equal((await p.saved()).future.letter, 'I want the full planche. Because it looks like flying.');
+
+    // His lines: read as I typed them, brought when I am done, and never more than times and words.
+    const before = push.brought;
+    const lines = p.page.locator('textarea');
+    await lines.fill('MORNING\nup you get\nDATES\n12/29 a special one');
+    assert.equal(push.brought, before);
+    await lines.blur();
+    assert.ok(await p.page.getByText('Line 4: write it like 1/12 | First climbing day.').isVisible());
+    await p.look('him-mistake');
+    await lines.fill('MORNING\nup you get\nDATES\n12/29 | a special one');
+    await lines.blur();
+    await p.page.clock.runFor(100);
+    await p.page.waitForFunction((n) => JSON.parse(localStorage.getItem('wobble-mailbox')).brought?.includes(n), 'a special one');
+    assert.deepEqual(push.box.store.box.messages.slice(0, 4).map((m) => m.text), ['up you get', "Still here. I've got time.", F.LINES.last[0], 'a special one']);
+    assert.ok(!push.box.store.files.get('mailbox-production.json').text.includes('planche'), 'the letter stays here');
+    await p.tap('Text me now');
+    await p.page.getByRole('button', { name: 'Sent' }).waitFor();
+    assert.equal(push.box.posts.length, 2);
+    await p.page.locator('.scroll').evaluate((e) => { e.scrollTop = 9999; });
+    await p.look('him-end');
+    await p.tap('Once');
+    await p.page.clock.runFor(100);
+    await p.tap('On');
+    await p.page.waitForFunction(() => JSON.parse(localStorage.getItem('wobble-mailbox')).brought === '[null,[]]');
+    assert.deepEqual([push.box.store.box.messages, push.box.store.box.address], [[], null], 'off is off');
+    await p.tap('Back');
+    await p.tap('Export');
+    const file = await p.page.locator('textarea').inputValue();
+    const { key, address } = JSON.parse(await p.page.evaluate(() => localStorage.getItem('wobble-mailbox')));
+    assert.ok(file.includes('looks like flying') && file.includes('a special one'));
+    assert.ok(![key, address.endpoint, address.keys.auth, address.keys.p256dh].some((x) => file.includes(x)), 'no key and no address');
+    await context.close();
+  },
+
+  async 'when I say no, or the mailbox is down, he stays anyway'(size) {
+    for (const [push, says, texts] of [[{ answer: 'denied' }, /iPhone Settings, Notifications, Wobble/, false], [{ down: true }, /The mailbox doesn't answer yet/, true]]) {
+      const { context, open } = await phone(size, { time: '2026-12-28T09:00:00-08:00', push, breaks: true });
+      const p = await open();
+      await p.tap('Somebody wants to talk to you.');
+      await p.tap('Next');
+      await p.tap('Next');
+      await p.tap('Text me');
+      await p.page.waitForFunction(() => /^(All right|The mailbox)/.test(document.querySelector('.bubble').getAttribute('aria-label')));
+      await p.page.clock.runFor(5000);
+      assert.match(await p.page.locator('.bubble').getAttribute('aria-label'), says);
+      await p.look(texts ? 'mailbox-down' : 'said-no');
+      await p.tap('OK');
+      await p.tap('Later');
+      await p.tap(/^Start|^Just the floor/);
+      assert.equal((await p.saved()).future.texts, texts);
+      await context.close();
+      if (!texts) continue;
+    }
+    // Down on the day we met. The next time it answers, the phone gets its address without a word.
+    const push = { down: true };
+    const { context, open } = await phone(size, { time: '2026-12-28T09:00:00-08:00', push, breaks: true });
+    const p = await open();
+    await p.tap('Somebody wants to talk to you.');
+    await p.tap('Next');
+    await p.tap('Next');
+    await p.tap('Text me');
+    await p.page.waitForFunction(() => document.querySelector('.bubble').getAttribute('aria-label').startsWith('The mailbox'));
+    push.down = false;
+    await p.page.reload();
+    await p.page.waitForFunction(() => localStorage.getItem('wobble-mailbox')?.includes('"brought":"['));
+    assert.ok(push.box.store.box.messages.length > 20);
+    assert.equal(await p.page.getByText('He lost your number.').count(), 0);
+    await context.close();
+  },
+
+  async 'the label moves to More after three days, and is only there from the Home Screen or not'(size) {
+    const { context, open } = await phone(size, { time: '2026-12-22T09:00:00-08:00' });
+    const label = (p) => p.page.getByRole('button', { name: 'Somebody wants to talk to you.' }).count();
+    for (const day of [22, 22, 24, 26]) { const p = await open(`2026-12-${day}T09:00:00-08:00`); assert.equal(await label(p), 1, day); await p.page.close(); }
+    const p = await open('2026-12-28T09:00:00-08:00');
+    assert.equal(await label(p), 0);
+    await p.tap('More');
+    await p.look('more-label');
+    await p.tap('Somebody wants to talk to you.');
+    await p.tap('Next');
+    await p.tap('Next');
+    assert.ok(await p.page.getByText(/^Write to me/).first().isVisible(), 'a phone that takes no texts is not asked');
+    await p.tap('Later');
+    assert.ok(await p.page.getByRole('button', { name: /^Start|^Just the floor/ }).first().isVisible());
+    await context.close();
+  },
+
+  async 'the visit'(size) {
+    const letter = 'I want the full planche. Because it looks like flying.';
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-22' });
+    F.meet(state, at('2026-12-26'));
+    Object.assign(state.future, { visits: 4, letter, texts: false });
+    F.replan(state, at('2026-12-28', '06:00'));
+    const { context, open } = await phone(size, { time: '2026-12-28T09:00:00-08:00', state });
+    let p = await open();
+    await p.page.clock.runFor(700);
+    await p.look('visit-typing');
+    const said = () => p.page.locator('.bubble').getAttribute('aria-label');
+    assert.equal(await said(), F.LINES.first[0]);
+    await p.page.clock.runFor(4000);
+    await p.look('visit-letter');
+    assert.equal(await p.page.locator('.mine').textContent(), 'I want the full planche.');
+    assert.ok(await p.page.locator('.bubble').evaluate((e) => parseFloat(getComputedStyle(e).fontSize) >= 26));
+    const here = await p.page.getByRole('button').allTextContents();
+    await p.page.reload();
+    assert.deepEqual((await p.page.getByRole('button').allTextContents()).filter((t) => here.includes(t)), here.filter((t) => t !== 'Not today'), 'the same buttons as on Home, and once a day only');
+    await p.page.close();
+
+    // Tapping his message: the line from that message, and one tap starts the session.
+    p = await open('2026-12-28T17:20:00-08:00');
+    await p.page.goto(`${home.url}?him=${at('2026-12-28', '17:00')}`);
+    await p.page.clock.runFor(5000);
+    assert.equal(await said(), F.LINES.second[0]);
+    assert.equal(await p.page.evaluate(() => location.search), '');
+    await p.look('visit');
+    await p.tap('Not today');
+    await p.page.clock.runFor(4000);
+    assert.equal(await said(), 'All right. Same time tomorrow.');
+    await p.look('not-today');
+    assert.equal((await p.saved()).future.list[0].day, '2026-12-29');
+    await p.tap('OK');
+    assert.ok(await p.page.getByRole('button', { name: /^Start|^Just the floor/ }).first().isVisible());
+    await p.page.close();
+
+    p = await open('2026-12-29T08:30:00-08:00');
+    assert.equal(await said(), F.LINES.first[1]);
+    await p.tap(/^Start|^Just the floor/);
+    assert.equal((await p.saved()).future.list[0].day, '2026-12-30', 'Start takes the rest of today out');
+    await p.page.clock.runFor(100);
+    await p.page.evaluate(() => { const s = JSON.parse(localStorage.getItem('wobble')); s.active.savedAt -= 3600000; localStorage.setItem('wobble', JSON.stringify(s)); });
+    await p.page.goto(`${home.url}?him=${at('2026-12-29', '08:00')}`);
+    assert.ok(await p.page.getByRole('button', { name: /^Carry on/ }).isVisible(), 'he stays away while a session is unfinished');
+    await p.tap(/^Carry on/);
+    await p.tap('End here');
+    assert.equal((await p.saved()).future.list[0].day, '2026-12-29', 'ended early: today comes back');
+    await context.close();
+  },
+
+  async 'the longest line and a long letter still fit'(size) {
+    const long = 'If you are reading this, you are already holding the phone. Put it down on the floor, kick up once for me, and then tell me how it went. I will be waiting, ok?';
+    assert.ok(long.length <= F.LONGEST);
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-22' });
+    F.meet(state, at('2026-12-26'));
+    Object.assign(state.future, { visits: 4, letter: `${'I want this because it is the thing I think about '.repeat(8)}.` });
+    state.sessions.push({ id: 'x', kind: 'floor', day: '2026-12-26', startedAt: '2026-12-26T18:00:00Z', blocks: [], finished: true, done: ['floor'], ms: 600000, log: [], pain: 'no' });
+    E.newDay(state, at('2026-12-26'));
+    while (E.waitingFinds(state).length) E.stick(state, 1.6);
+    for (const lines of [`MORNING\n${long}`, `MORNING\n${long.slice(0, 90)}`]) {
+      const mine = structuredClone(state);
+      mine.future.lines = lines;
+      F.replan(mine, at('2026-12-28', '06:00'));
+      const { context, open } = await phone(size, { time: '2026-12-28T09:00:00-08:00', state: mine });
+      const p = await open();
+      await p.page.clock.runFor(8000);
+      await p.look(lines.length > 120 ? 'visit-long' : 'visit-long-letter');
+      assert.equal(await p.page.locator('.letter').count(), lines.length > 120 ? 0 : 1);
+      await context.close();
+    }
+  },
+
+  async 'he says thanks on the last screen, without another tap'(size) {
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-22' });
+    F.meet(state, at('2026-12-26'));
+    const end = playOn(state, 'floor', at('2026-12-28', '09:00'), { rng: dice(4) });
+    const { context, open } = await phone(size, { time: end + 1000, state });
+    const p = await open();
+    await afterwards(p);
+    await p.look('last-thanks');
+    assert.ok(await p.page.getByText(F.THANKS[0]).isVisible());
+    await p.tap('Another');
+    assert.ok(await p.page.getByText(F.THANKS[0]).isVisible());
+    await p.tap('Done');
+    assert.ok(await p.page.getByRole('button', { name: /Open the wall/ }).isVisible());
+    await context.close();
+  },
+
+  async 'he lost your number, and one tap fixes it'(size) {
+    const push = {};
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-28' });
+    const { context, open } = await phone(size, { time: '2026-12-28T07:00:00-08:00', state, push });
+    let p = await open();
+    await p.tap('Somebody wants to talk to you.');
+    await p.tap('Next');
+    await p.tap('Next');
+    await p.tap('Text me');
+    await p.page.getByText(/^Write to me/).first().waitFor();
+    await p.tap('Later');
+    assert.equal(await p.page.evaluate(() => window.badge), 0, 'no 1 on the icon yet');
+    await p.page.close();
+    p = await open('2026-12-28T08:20:00-08:00');
+    assert.equal(await p.page.evaluate(() => window.badge), null, 'his first text is out, so the 1 stays');
+    // Apple says nobody lives there anymore. The phone hears it the next time it brings something.
+    await p.page.evaluate(() => localStorage.removeItem('has an address'));
+    await p.page.reload();
+    await p.page.getByText('He lost your number.').waitFor();
+    await p.look('lost-number');
+    await p.tap('He lost your number.');
+    await p.page.getByText("Something's up ahead.").waitFor();
+    assert.equal(push.box.posts.length, 2, 'and he says so with a test message');
+    assert.equal(push.box.store.box.address.endpoint, push.me.address.endpoint);
+    await p.tap(/^Start/);
+    await p.tap('End here');
+    await p.tap('Sharp wrist');
+    await p.page.waitForFunction(() => window.badge === 0);
+    await context.close();
+  },
+
+  async 'the service worker shows a text, and never stores the mailbox'(size) {
+    const { context, open } = await phone(size, { worker: true });
+    await context.grantPermissions(['notifications']);
+    const p = await open();
+    await p.page.waitForFunction(async () => (await navigator.serviceWorker.ready) && navigator.serviceWorker.controller);
+    await p.page.evaluate(() => fetch('api/mailbox').catch(() => {}));
+    const [worker] = context.serviceWorkers();
+    await worker.evaluate(() => {        // a computer without a screen cannot show one, so listen in
+      self.shown = [];
+      self.registration.showNotification = async (...a) => { self.shown.push(a); };
+      self.navigator.setAppBadge = async (n) => { self.shown.push(n); };
+    });
+    const cdp = await context.newCDPSession(p.page);
+    const id = new Promise((go) => cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && go(registrations[0].registrationId)));
+    await cdp.send('ServiceWorker.enable');
+    const push = async (data) => cdp.send('ServiceWorker.deliverPushMessage', { origin: home.url.slice(0, -1), registrationId: await id, data });
+    await push(JSON.stringify(M.messageFor(home.url.slice(0, -1), { title: 'Future Turtle', text: 'Up.' }, 5)));
+    await push('not what we send');
+    await p.page.waitForTimeout(500);
+    const [first, one, second] = await worker.evaluate(() => self.shown);
+    assert.deepEqual([first, one, second[0]], [['Future Turtle', { body: 'Up.', lang: 'en-US', dir: 'ltr', data: `${home.url}?him=5` }], 1, 'You, at 80']);
+    const stored = await p.page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (c) => (await (await caches.open(c)).keys()).map((r) => r.url)))).flat());
+    assert.ok(stored.length > 15 && !stored.some((url) => url.includes('/api')));
+    // The address a message opens works without internet too.
+    await context.setOffline(true);
+    await p.page.goto(`${home.url}?him=5`);
+    assert.ok(await p.page.getByRole('button', { name: /^Start|^Just the floor|Play for/ }).first().isVisible());
     await context.close();
   },
 

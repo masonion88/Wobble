@@ -2,63 +2,20 @@
 // They need their packages: npm ci
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createECDH, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { createPublicKey, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import ece from 'http_ece';
 import * as M from '../api/_mailbox.js';
 import * as F from '../future.js';
 import * as api from '../api/mailbox.js';
 import { POST as ringBell } from '../api/ring.js';
+import { fakePhone as phone, world as anyWorld } from './fake-mailbox.mjs';
 import { MIN, HOUR } from './help.mjs';
 
 const SITE = 'https://wobble.example';
 const EIGHT = Date.parse('2026-12-28T16:00:00Z');         // 8:00 AM in Los Angeles
 const KEY = 'k'.repeat(43);
 
-// A phone that can read what it is sent, as an iPhone would.
-function phone(host = 'web.push.apple.com') {
-  const ecdh = createECDH('prime256v1');
-  ecdh.generateKeys();
-  const auth = randomBytes(16);
-  return {
-    address: { endpoint: `https://${host}/${randomBytes(12).toString('hex')}`, keys: { p256dh: ecdh.getPublicKey('base64url'), auth: auth.toString('base64url') } },
-    open: (body) => JSON.parse(ece.decrypt(body, { version: 'aes128gcm', privateKey: ecdh, authSecret: auth.toString('base64url') })),
-  };
-}
-
-// A store like Vercel Blob: a write with an old etag, or a new file over an old one, does not go through.
-function fakeStore() {
-  const files = new Map();
-  let n = 0;
-  return {
-    files, reads: 0, writes: 0,
-    async read(name) { this.reads += 1; const f = files.get(name); return f ? { data: JSON.parse(f.text), etag: f.etag } : null; },
-    async write(name, data, etag = null) {
-      await null;
-      if ((files.get(name)?.etag ?? null) !== etag) return false;
-      this.writes += 1;
-      files.set(name, { text: JSON.stringify(data), etag: `"${n += 1}"` });
-      return true;
-    },
-    get box() { return JSON.parse(files.get('mailbox-production.json').text); },
-  };
-}
-
-function world({ now = EIGHT - HOUR, place = 'production', replies = [] } = {}) {
-  const w = {
-    clock: now, posts: [], store: fakeStore(), place, memory: {}, waited: 0,
-    now: () => w.clock,
-    wait: async (ms) => { w.waited += ms; },
-    async send(endpoint, { method, headers, body }) {
-      assert.equal(method, 'POST');
-      w.posts.push({ endpoint, headers, body, box: w.store.files.get(`mailbox-${place}.json`)?.text });
-      const reply = replies.shift() ?? 201;
-      if (reply === 'lost') throw new TypeError('fetch failed');
-      return typeof reply === 'number' ? new Response(null, { status: reply }) : new Response(JSON.stringify({ reason: reply.why }), { status: reply.status });
-    },
-  };
-  return w;
-}
+const world = (options) => anyWorld({ now: EIGHT - HOUR, ...options });
 const say = (at, text = 'Go kick up once for me.', title = 'You, at 80') => ({ at, title, text });
 const letter = (body, { origin = SITE } = {}) => new Request(`${SITE}/api/mailbox`, { method: 'POST', headers: { origin }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const bring = async (w, body, options) => { const r = await M.take(letter(body, options), w); return { status: r.status, ...await r.json() }; };
