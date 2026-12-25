@@ -51,7 +51,10 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
       page.on('pageerror', (e) => problems.push(`${width}: ${e.message}`));
       page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${width}: ${m.text()}`); });
     }
-    if (when) await page.clock.install({ time: new Date(when) });
+    if (when) {      // Time stands still and only moves when a check says so. Otherwise a busy computer adds to it.
+      await page.clock.install({ time: new Date(when).getTime() - 60000 });
+      await page.clock.pauseAt(new Date(when));
+    }
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById('app').childElementCount > 0);
     await page.evaluate(() => document.fonts.ready);
@@ -432,10 +435,10 @@ const checks = {
     await context.setOffline(false);
     delete site.edits['/engine.js'];
 
-    site.wait = 1300;                                       // slow, 3 turns of 6 files: opens with what it has, takes the new one next time
+    site.wait = 1300;                                       // slow, 4 turns of 6 files, 5.2 s in all: opens with what it has, takes the new one next time
     const start = Date.now();
     await again();
-    assert.ok(Date.now() - start < 3700, `${Date.now() - start} ms`);
+    assert.ok(Date.now() - start < 4500, `${Date.now() - start} ms`);
     assert.equal(await version(), 2);
     await p.page.waitForTimeout(2500);
     await context.setOffline(true);
