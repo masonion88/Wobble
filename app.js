@@ -5,8 +5,10 @@ import { SETTINGS, WEEKS } from './plan.js';
 import { KINDS } from './deck.js';
 import { load, save, share, exportText } from './store.js';
 import { FINDS } from './finds.js';
-import { paper, homeView, stageView, walkView, findView, plainView, footprints, calm, REVEAL_AT } from './scene.js';
+import { paper, homeView, stageView, walkView, findView, himView, smallHim, HIM, plainView, footprints, calm, REVEAL_AT } from './scene.js';
 import { poseFor, tallOf, FALL_AT, UP_AT } from './sprites.js';
+import * as F from './future.js';
+import * as P from './post.js';
 import { wallView, openWall, proof, poster, fileLater, fileNow } from './wall.js';
 
 const wrong = E.planMistake();
@@ -23,7 +25,19 @@ let mistake = '';         // what is wrong with the newest version, when this is
 
 function keep() {
   if (where === 'session' && !waiting && state.active) state.active.savedAt = Date.now();
+  tellHim();
   saving = save(state);
+}
+
+// Whatever changed, me at 80 hears about it: his messages, and the 1 on the icon. The mailbox gets them on the side.
+let badge = null;
+function tellHim() {
+  const now = Date.now();
+  F.replan(state, now);
+  if (state.future.texts) P.bring(F.mail(state, now));
+  const stays = F.badgeStays(state, now);
+  if (stays !== badge && !stays) P.clearBadge();
+  badge = stays;
 }
 
 // ================================================================ small helpers
@@ -149,10 +163,11 @@ const SOUNDS = {
   thud: [[131, 0, 0.06], [82, 0.06, 0.14]],
   slap: [[330, 0, 0.025], [165, 0.025, 0.06]],
   best: [[523, 0, 0.07], [659, 0.08, 0.07], [784, 0.16, 0.07], [1047, 0.24, 0.07], [1319, 0.32, 0.22]],
+  blip: [[196, 0, 0.03]],
   reveal: [[392, 0, 0.09], [587, 0.1, 0.09], [784, 0.2, 0.09], [1175, 0.3, 0.3]],
 };
 const BEEP = 0.3;                // how loud. The turtle's sounds stay well below the timer.
-const QUIET = { step: 0.05, step2: 0.05, thud: 0.13, slap: 0.12, best: 0.12, reveal: 0.1 };
+const QUIET = { step: 0.05, step2: 0.05, thud: 0.13, slap: 0.12, best: 0.12, reveal: 0.1, blip: 0.04 };
 
 function play(name) {
   if (!audio) return;
@@ -192,17 +207,22 @@ async function stayAwake() {
 
 // ================================================================ which screen
 
+let tapped = new URLSearchParams(location.search).get('him');      // which of his messages I tapped, until he has come in
+
 const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 function route() {
   if (!installed() && !useHere) return showInstall();
   const now = Date.now();
+  if (state.after || state.active) tapped = null;
   if (state.after?.day === E.dayOf(now)) return ({ pain: showPain, walk: showWalk, find: showFind, wall: showWall }[state.after.stage] ?? showLast)();
   if (E.openedAgain(state, now)) { waiting = true; return showSession(); }
   E.newDay(state, now);
   where = 'home';
   keep();
   if (E.waitingFinds(state).length) return showFind();      // found, but not on the wall yet
+  if (state.future.met && !state.active && !E.questionDue(state, now) && (tapped || F.visitDue(state, now))) return comeIn();
+  tapped = null;
   showHome();
 }
 
@@ -238,26 +258,33 @@ function homeButtons(view, now) {
     const answer = (yes) => () => {
       const message = E.answerQuestion(state, question.id, yes, Date.now());
       keep();
-      if (message) showMessage(message); else showHome();
+      if (message) showMessage(message); else route();
     };
     return [el('h1', null, question.text), el('div.row', null, button('large', 'Yes', answer(true)), button('large', 'No', answer(false)))];
   }
   const { dare, title, big, small, link, tape } = view;
   const go = (kind) => () => begin(kind);
-  const whole = (text) => text.replace(/About (\d+) min/, 'About\u00a0$1\u00a0min');
+  const him = state.active ? null : lost && state.future.on && state.future.texts ? button('knock', 'He lost your number.', giveNumber)
+    : F.knocks(state, now) && button('knock', 'Somebody wants to talk to you.', showMeeting);
+  if (him) save(state);
   return [
     !saving && el('p', null, 'This phone is not saving. Export from More.'),
     mistake && el('p.mistake', null, 'The last edit has a mistake, so this is the version before it.', el('br'), mistake),
     dare && el('div.dare', null, el('p', null, dare.text),
       button('', 'Did it', () => { E.didDare(state, Date.now()); keep(); showHome(); })),
     title && el('h1', null, title),
-    tape && el('p.tape.ahead', null, tape),
-    big && button('start', [el('strong', null, big.label), el('span', null, whole(big.line))], go(big.kind)),
-    small && button('large', whole(small.label), go(small.kind)),
+    him || (tape && el('p.tape.ahead', null, tape)),
+    startButtons(view),
     link && button('link', link.label, go(link.kind)),
     button('link', 'More', showMore),
   ];
 }
+
+const whole = (text) => text.replace(/About (\d+) min/, 'About\u00a0$1\u00a0min');
+const startButtons = ({ big, small }) => [
+  big && button('start', [el('strong', null, big.label), el('span', null, whole(big.line))], () => begin(big.kind)),
+  small && button('large', whole(small.label), () => begin(small.kind)),
+];
 
 function showMessage(text) {
   show('message', 'home', el('h1', null, text), button('large', 'OK', route));
@@ -265,6 +292,7 @@ function showMessage(text) {
 
 function begin(kind) {
   const now = Date.now();
+  hush();
   if (kind === 'carry-on') E.resume(state, now);
   else E.start(state, kind, now);
   waiting = false;
@@ -272,6 +300,188 @@ function begin(kind) {
   keep();
   showSession();
   play(state.active.mode === 'ready' ? 'ready' : 'go');
+}
+
+// ================================================================ me, at 80
+
+let visit = null;        // what he says right now: { line, letter }. With over, only an OK is left, and then() comes after it
+let typing = 0;
+const hush = () => clearInterval(typing);
+
+function comeIn() {
+  visit = F.comeIn(state, Date.now(), tapped);
+  tapped = null;
+  keep();
+  showVisit();
+}
+
+// He stands there with the line from his message. Start is one tap, as always.
+function showVisit() {
+  const now = Date.now();
+  const { line, letter, over, then = showHome } = visit;
+  const home = () => { hush(); visit = null; told = {}; then(); };
+  show('visit', 'him',
+    el('div.middle', null, bubble(line), letter && el('div.letter', null, el('p', null, 'You wrote me this.'), el('p.mine', null, letter)), el('div.stage')),
+    el('div.controls', null,
+      over ? button('large.main', 'OK', home) : [
+        startButtons(E.home(state, now)),
+        F.waitsOn(state, E.dayOf(now)) ? button('link', 'Not today', () => {
+          visit = { line: F.notToday(state, Date.now()), over: true };
+          keep();
+          showVisit();
+        }) : button('link', 'Back', home)]));
+  standHim();
+}
+
+// His words in a speech bubble. They type themselves out, a tap shows them all.
+let told = {};           // { text, from }: what he is saying, and since when. Laying the screen out again goes on from there
+function bubble(text) {
+  const out = el('span', null, '');
+  const rest = el('span.untold', null, text);
+  const node = el('p.bubble', { role: 'text', 'aria-label': text }, out, rest);
+  const tell = (n) => { out.textContent = text.slice(0, n); rest.textContent = text.slice(n); };
+  hush();
+  if (told.text !== text) told = { text, from: Date.now() };
+  const { from } = told;
+  let n = 0;
+  const type = () => {
+    const now = calm() ? text.length : Math.min(text.length, Math.floor((Date.now() - from) / 34));
+    if (now === n) return;
+    if (n && Math.floor(now / 3) > Math.floor(n / 3) && /\S/.test(text[now - 1])) play('blip');
+    n = now;
+    tell(n);
+    if (n === text.length) hush();
+  };
+  type();
+  if (n < text.length) typing = setInterval(() => (node.isConnected ? type() : hush()), 34);
+  node.finish = () => { hush(); told.from = 0; tell(text.length); };
+  return node;
+}
+
+// He gets the room the words leave, twice his usual size where that fits. The words never go below 26 px.
+function standHim() {
+  const middle = app.querySelector('.middle');
+  const box = app.querySelector('.stage');
+  const words = app.querySelector('.bubble');
+  const letter = app.querySelector('.letter');
+  middle.addEventListener('click', words.finish);
+  if (letter) letter.style.minHeight = `${Math.min(letter.scrollHeight + 6, 150)}px`;
+  let size = 0;
+  for (const [him, text, squeeze] of [[6, 34], [6, 30], [6, 26], [4, 30], [4, 26], [3, 26], [2, 26], [2, 26, true]]) {
+    size = him;
+    if (squeeze && letter) letter.style.minHeight = 0;       // it scrolls
+    words.style.fontSize = `${text}px`;
+    box.style.minHeight = `${him * HIM.tall}px`;
+    if (middle.scrollHeight <= middle.clientHeight && box.clientWidth >= him * HIM.wide) break;
+  }
+  const { left, width, bottom } = box.getBoundingClientRect();
+  const at = left + width / 2;
+  words.style.setProperty('--tail', `${at + HIM.head * size - words.getBoundingClientRect().left}px`);
+  paper(himView({ size, floor: bottom, middle: at }));
+}
+
+// ---------------------------------------------------------------- meeting him: three questions, one per screen, then the letter
+
+const DAYTIMES = ['07:00', '08:00', '09:00', '17:00'];
+let ownTime = false;
+
+// The hours to choose from, and one of my own. Also in More.
+function timeChoices(again) {
+  const f = state.future;
+  const now = F.firstTime(state);
+  const mine = ownTime || !DAYTIMES.some((t) => E.minuteOf(t) === now);
+  const pick = (t) => () => { f.time = t; ownTime = false; keep(); again(); };
+  const field = mine && el('input', { type: 'time', value: `${String(Math.floor(now / 60)).padStart(2, '0')}:${String(now % 60).padStart(2, '0')}`, 'aria-label': 'My own time' });
+  field && field.addEventListener('change', () => { if (E.minuteOf(field.value) !== null) { f.time = field.value; keep(); } });
+  return el('div.times', null,
+    DAYTIMES.map((t) => button(!mine && E.minuteOf(t) === now ? 'choice.on' : 'choice', F.niceTime(E.minuteOf(t)), pick(t))),
+    button(mine ? 'choice.on' : 'choice', 'My own', () => { ownTime = true; again(); }),
+    field);
+}
+
+function showMeeting() {
+  const f = state.future;
+  const next = () => { f.step += 1; keep(); showMeeting(); };
+  if (f.met) return showLetter();
+  if (f.step >= 2 && (!installed() || !P.canText())) { F.meet(state, Date.now()); keep(); return showLetter(); }
+  if (f.step === 0) {
+    const field = el('input', { type: 'text', value: f.name, maxLength: F.LONGEST_NAME, placeholder: 'Your name', autocomplete: 'off', enterKeyHint: 'next', 'aria-label': 'Your name' });
+    field.addEventListener('input', () => { f.name = field.value; });
+    const named = () => { f.name = field.value.trim().replace(/\s+/g, ' '); next(); };
+    field.addEventListener('keydown', (e) => { if (e.key === 'Enter') named(); });
+    return meetScreen('What do I call you?', field, button('start', el('strong', null, 'Next'), named));
+  }
+  if (f.step === 1) return meetScreen('When do you want me?', timeChoices(showMeeting), button('start', el('strong', null, 'Next'), next));
+  P.getReady();
+  const ask = button('start', el('strong', null, 'Text me'), async () => {
+    ask.disabled = true;
+    F.meet(state, Date.now());
+    F.replan(state, Date.now());
+    const how = await textMe();
+    if (how === 'sent') showLetter(); else heSays(how, showLetter);
+  });
+  meetScreen('Can I text you?', el('p.small', null, LEAVES), ask);
+}
+const LEAVES = 'What leaves this phone: my messages with their times, where to send them, and a random key. Nothing else.';
+
+function meetScreen(question, answer, go) {
+  show('meet', 'him', el('div.middle', null, bubble(question), answer, el('div.stage')), el('div.controls', null, go));
+  standHim();
+}
+
+// Asks iOS, gets an address and sends the test, all from one tap.
+async function textMe() {
+  const f = state.future;
+  const how = await P.textMe(F.mail(state, Date.now()), { title: F.signed(state), text: F.testLine(state) });
+  if (how !== 'no') f.texts = true;
+  lost = how === 'taken';
+  keep();
+  return how;
+}
+
+const ANSWERS = {
+  no: "All right. If you change your mind: iPhone Settings, Notifications, Wobble. I'll be standing here either way.",
+  away: "The mailbox doesn't answer yet. I'll try again every time you open the app.",
+  taken: 'My mailbox belongs to another phone. More says how to empty it.',
+  refused: "That one didn't get through. Try \"Text me now\" in More.",
+};
+function heSays(how, then) {
+  visit = { line: ANSWERS[how], over: true, then };
+  showVisit();
+}
+
+// "He lost your number." One tap, and he has it again.
+let lost = false;
+async function giveNumber() {
+  const how = await textMe();
+  if (how === 'sent') showHome(); else heSays(how, showHome);
+}
+async function lookUp() {
+  if (!state.future.on || !state.future.texts || !installed() || !P.canText()) return;
+  const was = lost;
+  lost = await P.lookUp() !== 'fine';
+  if (lost !== was && where === 'home') showHome();
+}
+
+// The letter stays on this phone. He reads it back one sentence at a time, and More opens it again.
+function showLetter(back = route) {
+  told = {};
+  const f = state.future;
+  const field = el('textarea', { value: f.draft || f.letter, 'aria-label': 'My letter' });
+  field.addEventListener('input', () => { f.draft = field.value; save(state); });
+  const leave = () => { hush(); back(); };
+  show('letterscreen', 'him',
+    el('div.middle', null, bubble('Write to me. Two minutes. What are you working on, and why do you want it?'), field),
+    el('div.controls', null, el('div.row', null,
+      button('large', f.letter ? 'Back' : 'Later', leave),
+      button('large.main', 'Keep it', () => {
+        if (f.letter !== field.value) Object.assign(f, { letter: field.value, read: 0 });
+        f.draft = '';
+        keep();
+        leave();
+      }))));
+  field.addEventListener('focus', app.querySelector('.bubble').finish);
+  paper(plainView(true));
 }
 
 // ================================================================ a session
@@ -633,19 +843,22 @@ function showLast() {
   const session = state.sessions.find((s) => s.id === state.after.id);
   const today = E.triesOn(state, session?.day ?? E.dayOf(Date.now()));
   const { dare } = state;
+  const thanks = F.thanksFor(state, Date.now());
+  if (thanks) save(state);
   const backup = E.offerBackup(state) && button('large', 'Save a backup', () => exportNow(showLast));
   show('last', 'done',
     el('div.middle', null,
       digits(`${today}`),
       el('p.line', null, `${today === 1 ? 'try' : 'tries'} today, ${E.totalTries(state)} in all`),
       dare && el('div.take', null, el('p', null, 'Take this with you'), el('h2', null, dare.text)),
-      stage()),
+      thanks ? el('div.thanks', null, el('p.bubble', null, thanks), smallHim()) : stage()),
     el('div.controls', null,
       backup,
       el('div.row', null,
         dare && !dare.swapped && button('large', 'Another', () => { E.anotherDare(state); keep(); showLast(); }),
         button('large.main', 'Done', () => { E.leaveLast(state); keep(); route(); }))));
-  setStage({ mood: 'done', pose: 'sit' });
+  if (!thanks) return setStage({ mood: 'done', pose: 'sit' });
+  paper(stageView({ scale: 3, mood: 'done', pose: null, floor: innerHeight * 0.8, middle: innerWidth / 2 }));
 }
 
 // ================================================================ More
@@ -718,8 +931,10 @@ function showMore() {
     el('div.scroll', null,
       el('h1', null, 'More'),
       pain,
+      F.waitsInMore(state, now) && button('knock', 'Somebody wants to talk to you.', showMeeting),
       toggle('loud', 'Beep in silent mode', 'May pause your music.'),
       toggle('cards', 'Rest rounds'),
+      state.future.met && button('large', 'Future me', () => showHim()),
       el('h2', null, 'Weeks'),
       el('div.choices', null, week(null, 'By date'), Object.keys(WEEKS).map((w) => week(w, w[0].toUpperCase() + w.slice(1)))),
       el('h2', null, 'My rest lines'), lines,
@@ -731,18 +946,70 @@ function showMore() {
     el('div.controls', null, button('large', 'Back', route)));
 }
 
+// ---------------------------------------------------------------- More > Future me
+
+function showHim(sent = '') {
+  const f = state.future;
+  const again = () => { const y = app.firstChild.scrollTop; showHim(); app.firstChild.scrollTop = y; };
+  const choose = (key, value, label) => button(f[key] === value ? 'choice.on' : 'choice', label, () => { f[key] = value; keep(); again(); });
+  // What I type is saved at once. The mailbox hears about it when I am done typing.
+  const typed = (node, key) => { node.addEventListener('input', () => { f[key] = node.value; save(state); }); node.addEventListener('change', () => { keep(); check(); }); return node; };
+  const mistakes = el('p.mistake');
+  const check = () => { const all = F.readLines(f.lines).mistakes; mistakes.hidden = !all.length; mistakes.textContent = all.join(' '); };
+  const texts = installed() && P.canText();
+  const { taken, upToDate } = P.brought();
+  const last = f.list.at(-1);
+  const status = !texts ? 'Texts only arrive when Wobble was opened from the Home Screen.'
+    : !f.texts ? "He can't text me yet."
+      : !f.on ? 'He is off, so he sends nothing.'
+        : taken ? 'The mailbox belongs to another phone. To empty it: in Vercel open Storage, then the store, and delete mailbox-production.json. Then tap "Text me now".'
+          : upToDate && last ? `The mailbox has his texts until ${niceDay(last.day).replaceAll(' ', '\u00a0')}.`
+            : "The mailbox hasn't answered yet. It is tried again every time the app opens.";
+  const now = button('large', sent || 'Text me now', async () => {
+    now.disabled = true;
+    now.textContent = 'One moment';
+    const how = await textMe();
+    if (where !== 'himscreen') return;
+    if (how === 'sent') showHim('Sent'); else heSays(how, () => showHim());
+    if (how === 'sent') app.firstChild.scrollTop = app.firstChild.scrollHeight;
+  });
+  show('himscreen', 'home',
+    el('div.scroll', null,
+      el('h1', null, 'Future me'),
+      el('div.setting', null, el('div', null, el('strong', null, 'He comes by'), el('p', null, 'On training days.')),
+        button(f.on ? 'choice.on' : 'choice', f.on ? 'On' : 'Off', () => { f.on = !f.on; keep(); again(); })),
+      el('h2', null, 'My time'), timeChoices(again),
+      el('h2', null, 'How often'),
+      el('div.two', null, choose('often', 'once', 'Once'), choose('often', 'answer', 'Until I answer')),
+      el('h2', null, 'His lines'),
+      el('p', null, 'MORNING, AFTERNOON and NIGHT on their own line, then one message per line. DATES, then lines like 1/12 | First climbing day.'),
+      typed(el('textarea', { value: f.lines, rows: 8, placeholder: 'MORNING', 'aria-label': 'His lines' }), 'lines'), mistakes,
+      el('h2', null, 'What he calls me'),
+      typed(el('input', { type: 'text', value: f.name, maxLength: F.LONGEST_NAME, autocomplete: 'off', 'aria-label': 'What he calls me' }), 'name'),
+      el('h2', null, 'The letter'),
+      button('large', f.letter ? 'Read it' : 'Write it', () => showLetter(() => showHim())),
+      el('h2', null, 'Texts'),
+      el('p', null, status), el('p', null, LEAVES),
+      texts && now),
+    el('div.controls', null, button('large', 'Back', () => { keep(); showMore(); })));
+  check();
+}
+
 // ================================================================ start
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   const now = Date.now();
   wakeSound();
+  badge = null;
+  tellHim();
+  lookUp();
   if (where === 'session' && !waiting) {
     // Left open since yesterday: file it and start the new day.
     if (state.active.day !== E.dayOf(now) && !E.openedAgain(state, now)) return route();
     beat();
     stayAwake();
-  } else if (['home', 'pain', 'last'].includes(where) || (['walk', 'find', 'wallscreen'].includes(where) && state.after && state.after.day !== E.dayOf(now))) route();
+  } else if (['home', 'pain', 'last'].includes(where) || (where === 'visit' && !visit.over && state.future.visit !== E.dayOf(now)) || (['walk', 'find', 'wallscreen'].includes(where) && state.after && state.after.day !== E.dayOf(now))) route();
 });
 // The phone was turned, or the space around the notch became known a moment late.
 const edge = el('i', { style: 'position:fixed;visibility:hidden;width:calc(var(--left) + var(--right));height:calc(var(--top) + var(--bottom))' });
@@ -752,9 +1019,10 @@ let known = edges();
 new ResizeObserver(() => { if (edges() !== known) { known = edges(); layAgain(); } }).observe(edge);
 addEventListener('resize', layAgain);
 function layAgain() {
-  const again = { home: showHome, session: showSession, pain: showPain, last: showLast, find: showFind, wallscreen: showWall }[where];
+  const again = { home: showHome, session: showSession, pain: showPain, last: showLast, find: showFind, wallscreen: showWall, visit: showVisit, meet: showMeeting }[where];
   const since = shownAt;                 // the same screen, so a tap right now still counts
-  if (again) again(); else if (where !== 'walk') paper(plainView());
+  if (document.activeElement?.matches('input, textarea')) return;      // that was the keyboard
+  if (again) again(); else if (where !== 'walk') paper(plainView(where === 'letterscreen'));
   shownAt = since;
 }
 document.addEventListener('gesturestart', (e) => e.preventDefault());   // no pinch zoom
@@ -764,9 +1032,12 @@ if (location.search === '?good') {
   try { mistake = sessionStorage.getItem('mistake') ?? ''; } catch { /* no note then */ }
   history.replaceState(null, '', './');
 }
+if (tapped) history.replaceState(null, '', './');
 setInterval(beat, 100);
 route();
 window.wobbleRuns = true;
+tellHim();
+lookUp();
 navigator.serviceWorker?.controller?.postMessage('started');
 navigator.storage?.persist?.().catch(() => {});
 navigator.serviceWorker?.register('sw.js').catch(() => {});

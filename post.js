@@ -6,8 +6,12 @@ const PLACE = 'wobble-mailbox';      // { key, address, brought, lost, taken }
 const MAILBOX = 'api/mailbox';
 const AGAIN = 60000;                 // ms to leave the mailbox alone when it did not answer
 
-const known = () => { try { return JSON.parse(localStorage.getItem(PLACE)) ?? {}; } catch { return {}; } };
-const note = (change) => { try { localStorage.setItem(PLACE, JSON.stringify({ ...known(), ...change })); } catch { /* the phone is full */ } };
+let notes = null;
+const known = () => { try { return notes ??= JSON.parse(localStorage.getItem(PLACE)) ?? {}; } catch { return notes = {}; } };
+function note(change) {
+  notes = { ...known(), ...change };
+  try { localStorage.setItem(PLACE, JSON.stringify(notes)); } catch { /* the phone is full */ }
+}
 
 const text64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const bytes64 = (text) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));

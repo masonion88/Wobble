@@ -176,6 +176,9 @@ export function knocks(state, now) {
   return true;
 }
 
+// Left alone on three days, so now the label is in More.
+export const waitsInMore = (state, now) => !state.future.met && state.future.knocks.length >= 3 && !state.future.knocks.includes(dayOf(now));
+
 // His three questions are done. He has been here today, so he doesn't come in again.
 export function meet(state, now) {
   Object.assign(state.future, { met: true, on: true, step: 0, visit: dayOf(now) });
@@ -192,25 +195,26 @@ export function visitDue(state, now) {
 }
 
 // He is standing there. tapped is the time of the message I tapped, 'now' for a test, or null.
-// Every fifth time he also has a sentence from my letter.
+// About every fifth time he also has a sentence from my letter. Not next to a long line: there is no room for both.
 export function comeIn(state, now, tapped = null) {
   const f = state.future;
   const today = dayOf(now);
   f.visit = today;
-  f.visits += 1;
+  f.visits += 1;           // since he last read to me
   const line = tapped === 'now' ? testLine(state)
     : f.sent.find((m) => m.at === +tapped)?.text
       ?? f.sent.findLast((m) => m.day === today)?.text
       ?? f.list.find((m) => m.day === today)?.text
       ?? linesOf(state).first[0];
-  return { line, letter: f.visits % 5 === 0 ? nextSentence(state) : null };
+  const letter = f.visits >= 5 && line.length <= 90 ? nextSentence(state) : null;
+  if (letter) f.visits = 0;
+  return { line, letter };
 }
 
-// One sentence of my letter, word for word. Very long ones would not fit on the screen, so he leaves those alone.
-const MOST = 160;
+// The sentences of my letter, word for word.
 export function sentences(text) {
   return [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)]
-    .map(({ segment }) => segment.trim()).filter((s) => /\p{L}/u.test(s) && s.length <= MOST);
+    .map(({ segment }) => segment.trim()).filter((s) => /\p{L}/u.test(s));
 }
 function nextSentence(state) {
   const f = state.future;

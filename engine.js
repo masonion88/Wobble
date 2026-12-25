@@ -79,7 +79,7 @@ export function fresh() {
       list: [],             // [{ at, day, slot, text }], what he will text
       sent: [],             // the last few that were due
       notToday: null,       // the day I said so, gone the day after
-      visit: null, visits: 0,    // the last day he stood there, and how often
+      visit: null, visits: 0,    // the last day he stood there, and how often since he last read to me
       thanked: null, thanks: 0,  // the last day he said thanks, and how often
     },
   };

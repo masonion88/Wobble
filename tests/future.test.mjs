@@ -337,13 +337,17 @@ test('the line on the screen is the line from the message', () => {
 });
 
 test('every fifth visit he reads one sentence of my letter back, word for word, in order', () => {
-  const letter = 'I want the shoulders, e.g. for the planche.  Why? Because it’s fun!\nThat is all\n' + 'x '.repeat(100) + '.';
+  const letter = 'I want the shoulders, e.g. for the planche.  Why? Because it’s fun!\nThat is all\n...\n';
   assert.deepEqual(F.sentences(letter), ['I want the shoulders, e.g. for the planche.', 'Why?', 'Because it’s fun!', 'That is all']);
   const s = met({ letter });
   const read = Array.from({ length: 25 }, () => F.comeIn(s, at(MONDAY)).letter);
   assert.deepEqual(read.map((x, i) => x && i + 1).filter(Boolean), [5, 10, 15, 20, 25]);
   assert.deepEqual(read.filter(Boolean), [...F.sentences(letter), F.sentences(letter)[0]]);
   assert.equal(F.comeIn(met({ visits: 4 }), at(MONDAY)).letter, null, 'no letter');
+  const long = met({ letter, visits: 4, lines: `MORNING\n${'x '.repeat(50)}x` });
+  assert.equal(F.comeIn(long, at(MONDAY)).letter, null, 'no room next to a long line');
+  long.future.lines = '';
+  assert.equal(F.comeIn(long, at('2026-12-29')).letter, F.sentences(letter)[0], 'so it comes the next time');
 });
 
 test('he says thanks at most every third kept day', () => {

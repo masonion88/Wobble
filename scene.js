@@ -2,7 +2,7 @@
 // Poster ink: flat colors, dots and broken lines at the edges, never a smooth gradient.
 
 import { FINDS } from './finds.js';
-import { STAND, STEP_BACK, STEP_FRONT, draw, stepOf, tumble, TUMBLE_MS, actOut, UP_AT, MOVES } from './sprites.js';
+import { STAND, STEP_BACK, STEP_FRONT, ELDER, ELDER2, ELDER_BLINK, draw, picture, stepOf, tumble, TUMBLE_MS, actOut, UP_AT, MOVES } from './sprites.js';
 
 export const INK = {
   pink: '#FF4FA3', light: '#FF8FC4', coral: '#FF6B5E', yellow: '#FFD93B', gold: '#FFC23B',
@@ -365,13 +365,72 @@ export function findView({ id, center, middle, scale, start }) {
   };
 }
 
-// More, messages, install: pink paper with dots growing in from two corners.
-export function plainView() {
+// ---------------------------------------------------------------- me, at 80
+
+// He stands on a strip of floor in front of the moon. size: how many screen points one of his pixels takes.
+// floor and middle are where he stands, in screen points. head: how far his head is from the middle, in his pixels.
+export const HIM = { wide: ELDER[0].length, tall: ELDER.length + 5, head: 8 };
+const NIGHT = [INK.deep, '#323295'];
+export function himView({ size, floor, middle }) {
+  const twice = size % 2 ? 1 : 2;             // he is drawn in bigger pixels than the paper behind him
+  const scale = size / twice;
+  const still = calm();
+  const ground = Math.floor(floor / scale) - 7;
+  const cx = Math.round(middle / scale);
+  const [mx, my, mr] = [cx + 4, ground - Math.round(27 * twice), Math.round(33 * twice)];
+  const back = turning(mx, my);
+  const turn = (t) => (still ? 8 : Math.floor(t / 400) % TURNS);
+  const blinks = (t) => !still && t % 4700 < 170;
+  const breath = (t) => (still ? 0 : Math.floor(t / 1100) % 2);
+  let moon = null;
+  return {
+    scale,
+    ms: still ? 0 : 80,
+    key: (t) => `${turn(t)} ${breath(t)} ${blinks(t)}`,
+    draw(c, w, h, t) {
+      back(c, w, h, turn(t), NIGHT);
+      moon ??= plate(w, h, (x, y) => {
+        if (y > ground) return null;
+        const d = Math.hypot(x - mx, y - my) / mr;
+        if (d > 1) return dot(x, y, 0.62 - (d - 1) * 1.7, 2) ? INK.cream : null;
+        const shade = Math.hypot(x - mx - mr * 0.34, y - my + mr * 0.3) / mr;          // the light comes from the upper right
+        const hole = MOON.some(([a, b, r]) => Math.hypot((x - mx) / mr - a, (y - my) / mr - b) < r);
+        return dot(x, y, hole ? 0.62 : (shade - 0.8) * 0.9, 2) ? INK.gold : INK.cream;
+      });
+      c.drawImage(moon, 0, 0);
+      c.fillStyle = INK.ink;
+      c.fillRect(0, ground, w, 7);
+      c.fillStyle = INK.pink;
+      c.fillRect(0, ground + 1, w, 5);
+      c.fillStyle = INK.light;
+      for (let y = 1; y < 6; y++) for (let x = 0; x < w; x++) if (dot(x, y, 0.6 - y * 0.09, 2)) c.fillRect(x, ground + y, 1, 1);
+      const him = picture(breath(t) ? ELDER2 : blinks(t) ? ELDER_BLINK : ELDER);
+      c.imageSmoothingEnabled = false;
+      c.drawImage(him, cx - Math.round((HIM.wide * twice) / 2), ground + 3 - ELDER.length * twice, HIM.wide * twice, ELDER.length * twice);
+    },
+  };
+}
+const MOON = [[-0.5, -0.62, 0.13], [0.18, -0.76, 0.08], [-0.2, -0.4, 0.07], [0.62, -0.48, 0.15], [-0.78, -0.12, 0.09], [0.86, 0.1, 0.07]];
+
+// Him alone, small, next to a line.
+export function smallHim(size = 2) {
+  const c = document.createElement('canvas');
+  Object.assign(c, { width: HIM.wide, height: ELDER.length, className: 'him' });
+  c.style.width = `${HIM.wide * size}px`;
+  c.style.height = `${ELDER.length * size}px`;
+  c.setAttribute('aria-hidden', 'true');
+  draw(c.getContext('2d'), ELDER, 0, 0);
+  return c;
+}
+
+// More, messages, install: pink paper with dots growing in from two corners. The letter gets the night.
+export function plainView(night = false) {
+  const [one, two] = night ? ['#323295', INK.deep] : [INK.pink, INK.light];
   return {
     scale: 3,
     key: () => '',
     draw(c, w, h) {
-      print(c, w, h, (x, y) => (dot(x, y, 0.62 - Math.min(x + y, w - x + h - y) / w * 0.75) ? INK.pink : INK.light));
+      print(c, w, h, (x, y) => (dot(x, y, 0.62 - Math.min(x + y, w - x + h - y) / w * 0.75) ? one : two));
     },
   };
 }
