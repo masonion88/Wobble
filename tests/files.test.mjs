@@ -36,7 +36,7 @@ test('the sprites are clean rectangles', () => {
   assert.ok(drawn.length >= 20);
   for (const [name, g] of drawn) {
     assert.deepEqual([...new Set(g.map((row) => row.length))], [g[0].length], name);
-    assert.ok(/^[.WKGDELPYO]+$/.test(g.join('')), name);
+    assert.ok(/^[.WKGDELPYORIMS]+$/.test(g.join('')), name);
     assert.ok([...new Set(g.join(''))].every((c) => c === '.' || sprites.COLORS[c]), name);
   }
 });
