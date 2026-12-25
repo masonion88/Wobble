@@ -66,8 +66,11 @@ export async function pushKeys({ store, place: where }) {
 // ================================================================ sending one message
 
 // The format WebKit calls Declarative Web Push: the phone shows it without running any code of ours.
+// The 1 on the icon stands in two places. WebKit's page says inside notification, and its first versions read it there.
+// Since September 2025 its code (NotificationJSONParser.cpp) only reads the one outside. Each ignores the other.
 export const messageFor = (site, { title, text }, id) => ({
   web_push: 8030,
+  app_badge: '1',
   notification: { title, lang: 'en-US', dir: 'ltr', body: text, navigate: `${site}/?him=${id}`, silent: false, app_badge: '1' },
 });
 

@@ -988,6 +988,12 @@ const checks = {
     await push(JSON.stringify(M.messageFor(home.url.slice(0, -1), { title: 'Future Turtle', text: 'Up.' }, 5)));
     await push('not what we send');
     await p.page.waitForTimeout(500);
+    // An iPhone that knows the format shows the text itself. Then the worker only puts the 1 on the icon.
+    assert.deepEqual(await worker.evaluate(() => {
+      const before = self.shown.length;
+      self.dispatchEvent(Object.assign(new Event('push'), { notification: {}, waitUntil: () => {} }));
+      return self.shown.splice(before);
+    }), [1]);
     const [first, one, second] = await worker.evaluate(() => self.shown);
     assert.deepEqual([first, one, second[0]], [['Future Turtle', { body: 'Up.', lang: 'en-US', dir: 'ltr', data: `${home.url}?him=5` }], 1, 'You, at 80']);
     const stored = await p.page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (c) => (await (await caches.open(c)).keys()).map((r) => r.url)))).flat());

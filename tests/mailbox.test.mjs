@@ -144,6 +144,7 @@ test('a due message goes out as Declarative Web Push, signed with the site and r
   assert.equal(endpoint, me.address.endpoint);
   assert.deepEqual(me.open(body), {
     web_push: 8030,
+    app_badge: '1',
     notification: { title: 'You, at 80', lang: 'en-US', dir: 'ltr', body: 'Go kick up once for me.', navigate: `${SITE}/?him=${EIGHT}`, silent: false, app_badge: '1' },
   });
   assert.deepEqual([headers['Content-Encoding'], headers.Urgency, headers.TTL], ['aes128gcm', 'high', 44 * 60]);
