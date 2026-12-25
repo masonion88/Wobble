@@ -435,12 +435,12 @@ const checks = {
     await context.setOffline(false);
     delete site.edits['/engine.js'];
 
-    site.wait = 1300;                                       // slow, 4 turns of 6 files, 5.2 s in all: opens with what it has, takes the new one next time
+    site.wait = 2200;                                       // slow, 17 files in 3 turns of 6, 6.6 s in all: opens with what it has, takes the new one next time
     const start = Date.now();
     await again();
-    assert.ok(Date.now() - start < 4500, `${Date.now() - start} ms`);
+    assert.ok(Date.now() - start < 5500, `${Date.now() - start} ms`);
     assert.equal(await version(), 2);
-    await p.page.waitForTimeout(2500);
+    await p.page.waitForTimeout(5000);
     await context.setOffline(true);
     await again();
     assert.equal(await version(), 3);
