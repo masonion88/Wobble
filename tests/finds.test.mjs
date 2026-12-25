@@ -269,3 +269,13 @@ test('0 s gets the next line, a longer hold than ever is a new best, for each ex
   E.undo(s, now);
   assert.equal(s.active.act, null);
 });
+
+test('36 stickers that nobody moved fill the whole wall, not only the top', () => {
+  for (const shape of [1.4, 1.75]) {
+    const s = Object.assign(E.fresh(), { finds: FINDS.map((f) => ({ id: f.id, day: '2026-12-23', x: null, y: null, turn: 0 })) });
+    while (E.waitingFinds(s).length) E.stick(s, shape);
+    const high = s.finds.filter((f) => f.y < 0.5).length;
+    assert.ok(high >= 14 && high <= 22, `${high} in the top half`);
+    for (const a of s.finds) for (const b of s.finds) if (a !== b) assert.ok(Math.hypot(a.x - b.x, (a.y - b.y) * shape) > 0.1, `${a.id} on ${b.id}`);
+  }
+});

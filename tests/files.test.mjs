@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { FINDS } from '../finds.js';
-import { STAND, KICK, HANDSTAND, LIE, WALK_LEFT, WALK_RIGHT } from '../sprites.js';
+import * as sprites from '../sprites.js';
 
 const root = new URL('../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, root), 'utf8');
@@ -32,9 +32,12 @@ test('no module is preloaded', () => assert.ok(!read('index.html').includes('mod
 test('no date sits next to a dare', () => assert.ok(!/\b20\d\d-\d\d/.test(read('deck.js'))));
 
 test('the sprites are clean rectangles', () => {
-  for (const [name, g] of Object.entries({ STAND, KICK, HANDSTAND, LIE, WALK_LEFT, WALK_RIGHT })) {
+  const drawn = Object.entries(sprites).flatMap(([name, g]) => (!Array.isArray(g) ? [] : typeof g[0] === 'string' ? [[name, g]] : g.map((one, i) => [`${name} ${i}`, one])));
+  assert.ok(drawn.length >= 20);
+  for (const [name, g] of drawn) {
     assert.deepEqual([...new Set(g.map((row) => row.length))], [g[0].length], name);
-    assert.ok(/^[.WKGDELP]+$/.test(g.join('')), name);
+    assert.ok(/^[.WKGDELPYO]+$/.test(g.join('')), name);
+    assert.ok([...new Set(g.join(''))].every((c) => c === '.' || sprites.COLORS[c]), name);
   }
 });
 

@@ -2,11 +2,12 @@
 // Run with: node tests/browser.mjs [folder for screenshots]
 // Needs Playwright on this computer. The app itself never needs it.
 
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import * as E from '../engine.js';
 import { DECK, DARES } from '../deck.js';
+import { FINDS } from '../finds.js';
 import { serve } from './serve.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -20,12 +21,13 @@ const SIZES = [[390, 844, 47, 34], [375, 667, 20, 0]];
 const browser = await chromium.launch();
 const problems = [];
 
-async function phone([width, height, top, bottom, side = 0], { time, installed = true, worker = false, url = home.url, breaks = false } = {}) {
+async function phone([width, height, top, bottom, side = 0], { time, installed = true, worker = false, url = home.url, breaks = false, calm = false, state = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true, isMobile: true,
-    timezoneId: 'America/Los_Angeles', serviceWorkers: worker ? 'allow' : 'block',
+    timezoneId: 'America/Los_Angeles', serviceWorkers: worker ? 'allow' : 'block', reducedMotion: calm ? 'reduce' : 'no-preference',
   });
-  await context.addInitScript(([on, t, b, s, sw]) => {
+  await context.addInitScript(([on, t, b, s, sw, old]) => {
+    if (old && !localStorage.getItem('wobble')) localStorage.setItem('wobble', old);
     if (on) Object.defineProperty(navigator, 'standalone', { value: true });
     if (!sw) delete Navigator.prototype.serviceWorker;
     // Listen in on the phone: every note played, every wake lock asked for.
@@ -40,7 +42,7 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
       style.textContent = `:root { --top: ${t}px !important; --bottom: ${b}px !important; --left: ${s}px !important; --right: ${s}px !important; }`;
       document.head.append(style);
     });
-  }, [installed, top, bottom, side, worker]);
+  }, [installed, top, bottom, side, worker, state && JSON.stringify(state)]);
 
   const open = async (when = time) => {
     const page = await context.newPage();
@@ -55,10 +57,11 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
     await page.evaluate(() => document.fonts.ready);
 
     const look = async (name) => {
+      await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));      // letters that pop
       const bad = await page.evaluate(() => {
         const out = [];
         for (const e of document.querySelectorAll('#app *')) {
-          if (e.closest('.scene, .scroll')) continue;
+          if (e.closest('.scroll')) continue;
           const r = e.getBoundingClientRect();
           if (r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)) out.push(`${e.tagName}.${e.className} is off the screen`);
           if (e.matches('button') && !e.matches('.link, .choice') && r.height < 63.5) out.push(`${e.textContent} is only ${r.height} px tall`);
@@ -77,7 +80,7 @@ async function phone([width, height, top, bottom, side = 0], { time, installed =
           const e = texts.currentNode.parentElement;
           if (parseFloat(getComputedStyle(e).fontSize) < smallest) out.push(`"${e.textContent}" is smaller than ${smallest} px`);
         }
-        for (const e of document.querySelectorAll('.card, .card *, .bar *, .controls *')) {
+        for (const e of document.querySelectorAll('.card, .card *, .bar *, .controls *, .tape')) {
           if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`${e.tagName}.${e.className} "${e.textContent}" is wider than its box`);
         }
         return out;
@@ -142,6 +145,29 @@ async function play(p, prefix, { stop = () => false, seconds = '3', pause = 0 } 
   throw new Error('the session never ended');
 }
 
+// Everything after the last set: the pain question, the walk, what it found, the wall. Stops at the dare.
+async function afterwards(p, prefix, answer = 'No') {
+  const stage = async () => (await p.saved()).after?.stage;
+  const look = async (name) => { if (prefix) await p.look(`${prefix}-${name}`); };
+  await p.tap(answer);
+  const seen = [];
+  if (await stage() === 'walk') {
+    seen.push('walk');
+    let ms = 150;                                          // the end of the tap
+    for (; await stage() === 'walk' && ms < 9000; ms += 50) { if (ms === 2000) await look('walk'); await p.page.clock.runFor(50); }
+    assert.ok(ms >= 2900 && ms <= 6200, `the walk took ${ms} ms`);
+  }
+  while (await stage() === 'find') {
+    seen.push('find');
+    await p.page.clock.runFor(900);
+    await look(`find-${seen.length}`);
+    await p.tap('Stick it');
+  }
+  if (await stage() === 'wall') { seen.push('wall'); await p.page.clock.runFor(400); await look('wall'); await p.tap('Done'); }
+  assert.equal(await stage(), 'last');
+  return seen;
+}
+
 // Puts any card on the screen, in a session that is really running.
 async function withCard(p, card, seconds = 120) {
   const now = await p.page.evaluate(() => Date.now());
@@ -178,6 +204,7 @@ const everyCard = (part) => async (size) => {
     if (card.from) assert.equal(await node.locator('.from').textContent(), card.from);
     assert.equal(await p.page.locator('.move-clock').count(), card.seconds ? 1 : 0);
     await p.look(name);
+    if (await p.page.locator('.stage').evaluate((e) => e.clientHeight < 26)) console.log(`no room for the turtle: ${size[0]} ${name}`);
     if (card.kind !== 'remember') continue;
     assert.equal(await p.page.getByRole('button', { name: 'Had it', exact: true }).count(), 0);
     assert.ok(!(await p.page.locator('#app').textContent()).includes(card.fact), 'only the question');
@@ -247,7 +274,7 @@ const checks = {
     const seen = await play(p, 'session');
     for (const key of ['ready', 'rest', 'breathe', 'swapped', 'rest-after-try', 'pad-enough', 'stepper']) assert.ok(seen.has(key), key);
     await p.look('pain');
-    await p.tap('No');
+    assert.deepEqual(await afterwards(p, 'session'), ['walk', 'find', 'wall']);
     await p.look('last');
     await p.tap('Another');
     await p.tap('Done');
@@ -288,9 +315,9 @@ const checks = {
     await p.look('travel-home');
     await p.tap(/^Just the floor/);
     await play(p, 'floor', { seconds: '6', pause: 25000 });
-    assert.ok(await p.page.getByText('That counts.').isVisible());
+    assert.equal(await p.page.locator('.cut').getAttribute('aria-label'), 'That counts.');
     await p.look('floor-pain');
-    await p.tap('Sharp wrist');
+    assert.deepEqual(await afterwards(p, 'floor', 'Sharp wrist'), ['walk', 'find', 'wall'], 'the same as on a full day');
     await p.tap('Done');
     await p.look('no-hands-home');
     assert.ok(await p.page.getByText('No hands. 10 min').isVisible());
@@ -303,13 +330,14 @@ const checks = {
     await p.look('gym-home');
     await p.tap(/^Start/);
     await play(p, 'climb', { seconds: '9' });
-    await p.tap('Something else aches');
+    await afterwards(p, null, 'Something else aches');
     await p.tap('Done');
     await context.pages()[0].close();
     const next = await open('2027-01-15T08:00:00-08:00');
     await next.look('question');
     await next.tap('Yes');
     assert.ok(await next.page.getByText('Rest day').isVisible());
+    assert.ok(await next.page.getByText("It'll wait.").isVisible());
     await next.look('rest-day');
     await context.close();
   },
@@ -437,6 +465,13 @@ const checks = {
     await p.tap('No');
     await p.look('side-last');
     await p.tap('Done');
+    await p.page.evaluate(() => { const s = JSON.parse(localStorage.getItem('wobble')); s.finds = [{ id: 'fireflies', day: '2026-12-22', x: null, y: null, turn: 0 }]; localStorage.setItem('wobble', JSON.stringify(s)); });
+    await p.page.reload();
+    await p.page.clock.runFor(900);
+    await p.look('side-find');
+    await p.tap('Stick it');
+    await p.look('side-wall');
+    await p.tap('Done');
     await p.tap('More');
     await p.look('side-more');
     await context.close();
@@ -460,6 +495,176 @@ const checks = {
     await context.close();
   },
 
+  async 'every find fits, with its name and its line'(size) {
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-01', finds: FINDS.map((f) => ({ id: f.id, day: '2026-12-02', x: null, y: null, turn: 0 })) });
+    const { context, open } = await phone(size, { time: '2026-12-23T18:00:00-08:00', state });
+    const p = await open();
+    for (const f of FINDS) {
+      assert.equal(await p.page.getByText(f.line).isVisible(), false, 'not before it is uncovered');
+      await p.page.clock.runFor(700);
+      assert.ok(await p.page.getByText(f.line).isVisible());
+      assert.equal(await p.page.locator('.cut').getAttribute('aria-label'), f.name);
+      await p.look(`find-${f.id}`);
+      await p.tap('Stick it');
+    }
+    await p.look('wall-full');
+    await p.tap('Done');
+    assert.equal(await p.page.getByText('up ahead').count(), 0, 'all found, so nothing is ahead');
+    await p.look('home-all-found');
+    await context.close();
+  },
+
+  async 'the wall: drag, tap, on top, saved, sent'(size) {
+    const spots = [['rock', 0.3, 0.3], ['door', 0.7, 0.3], ['bun', 0.5, 0.7]];
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-01', finds: spots.map(([id, x, y], i) => ({ id, day: `2026-12-0${i + 2}`, x, y, turn: 0 })) });
+    const { context, open } = await phone(size, { time: '2027-01-24T09:00:00-08:00', state });
+    const p = await open();
+    await p.tap(/Open the wall/);
+    const box = await p.page.locator('.wall canvas').boundingBox();
+    const spot = (x, y) => [box.x + x * box.width, box.y + y * box.height];
+    const list = async () => (await p.saved()).finds.map((f) => [f.id, Math.round(f.x * 100) / 100, Math.round(f.y * 100) / 100, f.turn]);
+    await p.page.mouse.click(...spot(0.3, 0.3));
+    assert.deepEqual(await list(), [['door', 0.7, 0.3, 0], ['bun', 0.5, 0.7, 0], ['rock', 0.3, 0.3, 15]], 'a tap turns it and puts it on top');
+    await p.page.mouse.move(...spot(0.7, 0.3));
+    await p.page.mouse.down();
+    await p.page.mouse.move(...spot(0.5, 0.5), { steps: 4 });
+    await p.page.mouse.move(...spot(0.5, 0.68), { steps: 4 });
+    await p.page.mouse.up();
+    assert.deepEqual(await list(), [['bun', 0.5, 0.7, 0], ['rock', 0.3, 0.3, 15], ['door', 0.5, 0.68, 0]]);
+    await p.page.mouse.click(...spot(0.5, 0.69));
+    assert.deepEqual((await list()).at(-1), ['door', 0.5, 0.68, 15], 'the top one gets the tap');
+    await p.page.mouse.click(...spot(0.9, 0.9));                // nothing there
+    assert.equal((await list()).at(-1)[0], 'door');
+    await p.look('wall-moved');
+
+    // The share sheet gets a finished picture straight from the tap.
+    await p.page.evaluate(() => {
+      window.sent = [];
+      navigator.canShare = () => true;
+      navigator.share = async ({ files }) => { const b = await createImageBitmap(files[0]); window.sent.push([files[0].name, files[0].type, b.width, b.height]); };
+    });
+    await p.page.clock.runFor(400);
+    await p.page.waitForTimeout(500);
+    await p.tap('Send proof');
+    await p.tap('Print it');
+    await p.page.waitForFunction(() => window.sent.length === 2);
+    assert.deepEqual(await p.page.evaluate(() => window.sent), [['wobble-2027-01-24.png', 'image/png', 1080, 1350], ['wobble-season.png', 'image/png', 1080, 1920]]);
+    // No share sheet: the picture itself.
+    await p.page.evaluate(() => { navigator.canShare = () => false; });
+    await p.tap('Print it');
+    await p.page.getByText('Press and hold').waitFor();
+    await p.page.locator('img').evaluate((i) => i.decode());
+    await p.look('picture');
+    await p.tap('Back');
+    await p.tap('Done');
+    await p.page.reload();
+    assert.equal((await list()).at(-1)[0], 'door');
+    assert.ok(await p.page.getByRole('button', { name: /Open the wall/ }).isVisible(), 'and back on Home');
+    await context.close();
+  },
+
+  async 'a save from version 2: the finds of the days before, then Home'(size) {
+    const state = JSON.parse(await readFile(new URL('./save-v2.json', import.meta.url), 'utf8'));
+    state.active = null;
+    const { context, open } = await phone(size, { time: '2026-12-26T09:00:00-08:00', state });
+    const p = await open();
+    for (const name of ['Capybara', 'Lantern']) {
+      await p.page.clock.runFor(700);
+      assert.equal(await p.page.locator('.cut').getAttribute('aria-label'), name);
+      await p.tap('Stick it');
+    }
+    await p.tap('Done');
+    assert.ok(await p.page.getByText("Something's up ahead.").isVisible());
+    const s = await p.saved();
+    assert.equal(s.version, 3);
+    assert.deepEqual(s.sessions, state.sessions);
+    await context.close();
+  },
+
+  async 'the turtle acts out a try, and nothing waits for it'(size) {
+    const { context, open } = await phone(size, { time: '2026-12-28T18:00:00-08:00' });
+    const p = await open();
+    const state = Object.assign(E.fresh(), { firstOpen: '2026-12-22' });
+    const now = await p.page.evaluate(() => Date.now());
+    E.start(state, 'full', now);
+    state.active.i = state.active.steps.findIndex((s) => s.ex === 'tuck-planche');
+    state.active.mode = 'work';
+    await p.page.evaluate((text) => localStorage.setItem('wobble', text), JSON.stringify(state));
+    await p.page.reload();
+    await p.tap('Carry on');
+    const notes = () => p.page.evaluate(() => window.notes.splice(0));
+    await notes();
+    await p.tap('0');
+    const { until, act } = (await p.saved()).active;
+    assert.equal(until - act.at, 120000);
+    await p.page.clock.runFor(1200);
+    await p.look('act-fall');
+    assert.ok(await p.page.getByText('Thud. Counts.').isVisible());
+    assert.deepEqual(await notes(), [784, 523, 131, 82]);
+    assert.equal((await p.saved()).active.until, until, 'the rest runs on');
+    await p.tap('Skip');
+    await notes();
+    await p.tap('6');
+    await p.tap('Skip');                                      // straight on, half a second after the try
+    assert.equal((await p.now()).mode, 'work');
+    await p.page.clock.runFor(3000);
+    assert.deepEqual(await notes(), [784, 523, 1175], 'no sound from the turtle during a set');
+    await p.tap('9');
+    await p.page.clock.runFor(1200);
+    await p.look('act-best');
+    assert.equal(await p.page.locator('.say').getAttribute('aria-label'), '9\u00a0s');
+    assert.deepEqual(await notes(), [784, 523, 523, 659, 784, 1047, 1319]);
+    await p.page.clock.runFor(6000);
+    await p.look('act-best-later');
+    await context.close();
+  },
+
+  async 'with less motion nothing moves, and every step still works'(size) {
+    const { context, open } = await phone(size, { time: '2026-12-28T18:00:00-08:00', calm: true });
+    const p = await open();
+    const picture = () => p.page.evaluate(() => document.getElementById('paper').toDataURL());
+    const still = async (name) => {
+      const before = await picture();
+      for (let i = 0; i < 12; i++) { await p.page.clock.runFor(730); assert.equal(await picture(), before, `${name} moved`); }
+      assert.equal(await p.page.evaluate(() => document.getAnimations().length), 0, name);
+    };
+    await still('Home');
+    await p.tap(/^Start/);
+    const state = await p.saved();
+    state.active.i = state.active.steps.findIndex((s) => s.ex === 'tuck-planche');
+    Object.assign(state.active, { mode: 'work', n: 0 });
+    await p.page.evaluate((text) => localStorage.setItem('wobble', text), JSON.stringify(state));
+    await p.page.reload();
+    await p.tap('Carry on');
+    await still('a set');
+    await p.tap('0');
+    await p.look('calm-fall');
+    assert.equal(await p.page.evaluate(() => document.getAnimations().length), 0);
+    await p.page.clock.runFor(6000);
+    await still('a rest');
+    await p.tap('Skip');
+    await p.tap('5');
+    await p.look('calm-best');
+    const late = await p.saved();
+    late.active.startedAt = new Date(new Date(late.active.startedAt) - 15 * 60000).toISOString();
+    late.active.ms = 15 * 60000;
+    await p.page.evaluate((text) => localStorage.setItem('wobble', text), JSON.stringify(late));
+    await p.page.reload();
+    await p.tap('Carry on');
+    await p.tap('End here');
+    await still('the pain question');
+    await p.tap('No');
+    assert.equal((await p.saved()).after.stage, 'find', 'no walk');
+    assert.ok(await p.page.getByText('Unbothered. Study him.').isVisible());
+    await still('the find');
+    await p.tap('Stick it');
+    await still('the wall');
+    await p.tap('Done');
+    await p.tap('Done');
+    assert.ok(await p.page.getByText("Something's up ahead.").isVisible());
+    await context.close();
+  },
+
   async 'offline, and the install screen'(size) {
     const { context, open } = await phone(size, { worker: true, installed: false });
     const p = await open();
@@ -471,7 +676,7 @@ const checks = {
     await p.page.reload();
     await p.page.waitForTimeout(500);
     await p.page.getByRole('button', { name: 'use here anyway' }).click();
-    assert.ok(await p.page.locator('.scene canvas').isVisible());
+    assert.ok(await p.page.locator('#paper').isVisible());
     assert.ok(await p.page.evaluate(() => document.fonts.check('700 40px "Pixelify Sans"')));
     await context.close();
   },
@@ -506,7 +711,8 @@ const checks = {
 
 // A few phones at a time, so a slow computer does not look like a slow app.
 let failed = 0;
-const todo = Object.entries(checks).flatMap(([name, run]) => SIZES.map((size) => [name, run, size]));
+const only = new RegExp(process.env.ONLY ?? '');            // ONLY='the wall' node tests/browser.mjs
+const todo = Object.entries(checks).filter(([name]) => only.test(name)).flatMap(([name, run]) => SIZES.map((size) => [name, run, size]));
 await Promise.all(Array.from({ length: 10 }, async () => {
   while (todo.length) {
     const [name, run, size] = todo.shift();

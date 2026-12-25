@@ -51,7 +51,7 @@ async function phone(number, [width, height, top, bottom], run) {
     const look = async (name) => {
       const bad = await js(`return [...document.querySelectorAll('#app *')].filter((e) => {
         const r = e.getBoundingClientRect(), box = (e.closest('.middle') ?? document.body).getBoundingClientRect();
-        return !e.closest('.scene, .scroll') && r.width && (r.left < -1 || r.right > innerWidth + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1);
+        return !e.closest('.scroll') && r.width && (r.left < -1 || r.right > innerWidth + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1);
       }).map((e) => e.tagName + '.' + e.className)`);
       assert.deepEqual(bad, [], `${name} does not fit`);
       if (shots) await writeFile(`${shots}/safari-${width}-${name}.png`, Buffer.from(await call('GET', `/session/${sessionId}/screenshot`), 'base64'));
@@ -74,7 +74,7 @@ async function phone(number, [width, height, top, bottom], run) {
 
 const checks = {
   async 'updates, a mistake, no internet'({ site, js, again, look }) {
-    const FILES = ['app', 'engine', 'plan', 'deck', 'store', 'sprites'];
+    const FILES = ['app', 'engine', 'plan', 'deck', 'store', 'sprites', 'finds', 'scene', 'wall'];
     const publish = (n, plan = (text) => text) => {
       for (const f of FILES) site.edits[`/${f}.js`] = (text) => `${f === 'plan' ? plan(text) : text}\n(globalThis.v ??= {}).${f} = ${n};`;
       site.edits['/style.css'] = (text) => `${text}\n:root { --v: ${n}; }`;
@@ -122,7 +122,7 @@ const checks = {
       E.start(state, 'full', wednesday.getTime());          // the planche day, whatever today is
       const a = state.active;
       Object.assign(a, { i: a.steps.findIndex((x) => x.ex === 'tuck-planche'), day, clock: now, mark: now, savedAt: now, mode: 'rest', at: now,
-        n: 3, until: now + 120000, long: true, card: { ...card, at: now } });
+        n: 3, ms: 11 * 60000, log: [{ ex: 'tuck-planche', s: 5, t: 1 }, { ex: 'tuck-planche', s: 6, t: 2 }], until: now + 120000, long: true, card: { ...card, at: now } });
       await store(state);
       await again();
       await tap('Carry on');
@@ -132,6 +132,25 @@ const checks = {
     await look('remember-open');
     await tap('End here');
     await look('pain');
+    // The walk, what it found, the wall, and the picture. There is no share sheet here, so it shows the picture.
+    await tap('No');
+    await wait(1500);
+    await look('walk');
+    const stage = () => js("return JSON.parse(localStorage.getItem('wobble')).after?.stage");
+    for (let i = 0; i < 60 && await stage() === 'walk'; i++) await wait(100);
+    assert.equal(await stage(), 'find');
+    await wait(1200);
+    await look('find');
+    await tap('Stick it');
+    await look('wall');
+    await wait(1500);
+    await tap('Send proof');
+    await wait(500);
+    await look('picture');
+    assert.deepEqual(await js("const i = document.querySelector('img'); return [i.complete, i.naturalWidth, i.naturalHeight]"), [true, 1080, 1350]);
+    await tap('Back');
+    await tap('Done');
+    await look('last');
   },
 
   async 'room for years of sessions'({ js }) {
