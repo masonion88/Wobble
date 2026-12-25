@@ -15,6 +15,7 @@ const FILES = [
   'plan.js',
   'deck.js',
   'finds.js',
+  'future.js',
   'store.js',
   'sprites.js',
   'scene.js',
