@@ -151,7 +151,7 @@ test('a version 2 save loads, with everything in it, and the running session goe
   const found = E.checkFile(text);
   assert.equal(found.ok, true);
   const s = found.data;
-  assert.equal(s.version, 3);
+  assert.equal(s.version, E.VERSION);
   assert.deepEqual(s.finds, []);
   for (const key of Object.keys(old)) if (!['version', 'sessions'].includes(key)) assert.deepEqual(s[key], old[key], key);
   assert.deepEqual(s.sessions, old.sessions);

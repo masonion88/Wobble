@@ -1,4 +1,4 @@
-// sprites.js: the turtle, all its poses, and the code that draws a grid.
+// sprites.js: the turtle, all its poses, me at 80, and the code that draws a grid.
 // Every letter in a grid is one pixel. "." is see-through.
 
 export const COLORS = {
@@ -287,6 +287,39 @@ WWKKKKDDDDDEDGGGGGGGGGDEDDDDDKW............
 ........WWWWWWW......WWWWWWW...............
 `);
 
+// Me, at 80. He stands there, breathes and sometimes blinks. He never does tricks.
+export const ELDER = grid(`
+...............WWRWW.................................
+...........WWWWWRYRW.................................
+.........WWWKLKKKRKWWW...............................
+........WWKKLLLGGGGKKWW..............................
+.......WWKGGGGGGGGGGGKWW.............................
+......WWKGGGGGGGGGGGGGKWW.....WWWWWWWWW..............
+.....WWKGGGGGGGGGGGGGGGKWW..WWWKKKKKKKWWW............
+....WWKDDDDEEEEEEEEEDDDDKWWWWKKLLLLLLLKKWW...........
+...WWKDDDDEGGGGGGGGGEDDDDKWWKLLLLLLLLLLLKW...........
+...WKDDDDDEGGGGGGGGGLLDDDDKWIIIILLLLLIIIIWW.WWWWWW...
+..WWKDDDLLDGGGGGGGGGDLDDDDKIIIIIILLLIIIIIIWWWKKKKWW..
+..WKDDDDLEDGGGGGGGGGDEDDDDWKLLYYYLLLYYYLLKWWKMMMMKWW.
+..WKEEEEEDDGGGGGGGGGDDEEEEDKLYLLLYYYLLLYLKWKMMKKMMKW.
+.WWKDDDDDEDGGGGGGGGGDEDDDDDKLYKKKYLYKKKYLKWKMKWKMMKW.
+.WKDDDDDDDEGGGGGGGGGEDDDDDDKLLYYYLLLYYYLLKWWKWWKMMKW.
+.WKDDDDDDDEGGGGGGGGGEDDDDDDKPPLLLLLLLLLPPKWWWWWKMMKW.
+.WKDDDDDDDDEGGGGGGGEDDDDDDDKIIIIKIIIKIIIIKW...WKMMKW.
+.WKEEEEEEEEEEEEEEEEEEEEEEEEKIIIIIKKKIIIIIKW...WKMMKW.
+.WKEEEEEEEEEEEEEEEEEEEEEEEEKIIIIIIIIIIIIIKW...WKMMKW.
+.WWKKKKKKLLLKKKKKKKKLLLLLLLLKIISIIIIISIIKWW...WKMMKW.
+..WWWWWKLLLLLKWWWWKLLLLLKKKKKIIISIIISIIIKW....WKMMKW.
+......WKLLLLLKW..WKLLLLLKWWWWKIIISISIIIKWW....WKMMKW.
+......WKLLLLLKW..WKLLLLLKW..WKIIIISIIIIKW.....WKMMKW.
+......WKLLLLLKW..WKLLLLLKW..WWKIIISIIIKWW.....WKMMKW.
+......WKLLLLLKW..WKLLLLLKW...WWKIIIIIKWW......WKMMKW.
+......WWKLLLKWW..WWKLLLKWW....WWKIIIKWW.......WKMMKW.
+.......WWKKKWW....WWKKKWW......WWKKKWW........WKMMKW.
+........WWWWW......WWWWW........WWWWW.........WKKKKW.
+..............................................WWWWWW.
+`);
+
 // ---------------------------------------------------------------- made from the grids above
 
 const EMPTY = (g) => '.'.repeat(g[0].length);
@@ -330,6 +363,15 @@ const press = (by) => Array.from({ length: 51 }, (_, y) => {
   return hands.slice(0, 7) + middle + hands.slice(16);
 });
 export const PRESS = [press(0), press(2), press(5), press(2)];
+
+// Me at 80, breathing out: head and beard 1 pixel lower. HEAD is where his head begins in each row, up to his stick.
+const HEAD = { 5: 30, 6: 28, 19: 28, 20: 28, 21: 28 };
+const isHead = (x, y) => y >= 5 && x >= (HEAD[y] ?? (y > 21 ? 28 : 27)) && x <= 42;
+export const ELDER2 = ELDER.map((row, y) => [...row].map((c, x) => {
+  const above = isHead(x, y - 1) ? ELDER[y - 1][x] : '.';
+  return above !== '.' ? above : isHead(x, y) ? '.' : c;
+}).join(''));
+export const ELDER_BLINK = swap(ELDER, 13, 'YKKKYLYKKKY', 'YDDDYLYDDDY');
 
 // ---------------------------------------------------------------- drawing
 

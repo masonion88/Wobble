@@ -59,6 +59,16 @@ export const PHASES = [
 // The first season on the wall. When the last day is trained or over, the wall offers "Print it".
 export const SEASON = { from: '2026-12-25', to: '2027-01-23' };
 
+// ---------------------------------------------------------------- future me
+// When he texts on a training day. Write a time like '8:00 AM'.
+// More > Future me can set another first time. The words he uses are there too.
+
+export const FUTURE = {
+  first: '8:00 AM',
+  second: '5:00 PM',   // left out when it is less than 3 hours after the first
+  last: '8:30 PM',     // always about the 10-minute floor. Left out when it is less than 2 hours after the one before it
+};
+
 // ---------------------------------------------------------------- weeks
 // The names come from BLOCKS below. An empty list [] is a rest day.
 

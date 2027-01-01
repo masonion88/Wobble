@@ -15,6 +15,8 @@ const FILES = [
   'plan.js',
   'deck.js',
   'finds.js',
+  'future.js',
+  'post.js',
   'store.js',
   'sprites.js',
   'scene.js',
@@ -81,6 +83,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;      // the mailbox is never stored
   if (request.mode !== 'navigate') return event.respondWith(openFile(request, url));
   const fetching = url.searchParams.has('good') ? null : download().catch(() => {});
   event.waitUntil(fetching);
@@ -91,4 +94,19 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data !== 'started') return;
   event.waitUntil(write(({ now, next }) => (now ? { good: now, next: next === now ? null : next } : {})));
+});
+
+// A text from future me. Newer iPhones show it by themselves (event.notification is there). The others need this.
+self.addEventListener('push', (event) => {
+  const show = () => {
+    let text = {};
+    try { text = event.data.json().notification; } catch { /* then without words */ }
+    return self.registration.showNotification(text.title ?? 'You, at 80', { body: text.body ?? '', lang: 'en-US', dir: 'ltr', data: text.navigate });
+  };
+  event.waitUntil(Promise.all([event.notification ? null : show(), navigator.setAppBadge?.(1).catch(() => {})]));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(event.notification.navigate ?? event.notification.data ?? './'));
 });

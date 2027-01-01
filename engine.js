@@ -4,11 +4,11 @@
 // "state" is the one object that gets saved. Functions that change something
 // change it in place. app.js saves it right after.
 
-import { SETTINGS, PHASES, SEASON, WEEKS, BLOCKS, FLOOR, EXERCISES } from './plan.js';
+import { SETTINGS, PHASES, SEASON, FUTURE, WEEKS, BLOCKS, FLOOR, EXERCISES } from './plan.js';
 import { DECK, DARES } from './deck.js';
 import { FINDS } from './finds.js';
 
-export const VERSION = 3;
+export const VERSION = 4;
 const SEC = 1000;
 const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
@@ -35,6 +35,13 @@ export function weekday(day) {
   return ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${day}T00:00:00Z`).getUTCDay()];
 }
 
+// '5:00 PM' or '17:00' as minutes after midnight, or null.
+export function minuteOf(text) {
+  const [, h, m, half] = /^(\d{1,2}):([0-5]\d)(?: ?([AP])M)?$/i.exec(`${text}`.trim()) ?? [];
+  if (h === undefined || (half ? h < 1 || h > 12 : h > 23)) return null;
+  return (half ? (h % 12) + (half.toUpperCase() === 'P' ? 12 : 0) : +h) * 60 + +m;
+}
+
 // ================================================================ the saved object
 
 export function fresh() {
@@ -57,6 +64,24 @@ export function fresh() {
     lines: [],            // my own "Say it" lines
     backupAt: 0,          // number of sessions when a backup was last offered
     settings: { loud: false, cards: true },
+    future: {               // me, at 80. The rules are in future.js
+      met: false, on: false,
+      step: 0,              // how far his three questions got
+      knocks: [],           // the days "Somebody wants to talk to you." was on Home, 3 at most
+      name: '',             // what he calls me
+      time: null,           // his first text of the day, like '08:00'. null = the one in plan.js
+      often: 'answer',      // 'answer' (until I answer) or 'once'
+      texts: false,         // I said yes to texts on this phone
+      letter: '', draft: '',   // what I wrote to him. It never leaves the phone, except in the export
+      read: 0,              // the next sentence of it he shows
+      lines: '',            // "His lines", just as I typed them
+      said: {},             // the lines used up in this round, for each list
+      list: [],             // [{ at, day, slot, text }], what he will text
+      sent: [],             // the last few that were due
+      notToday: null,       // the day I said so, gone the day after
+      visit: null, visits: 0,    // the last day he stood there, and how often since he last read to me
+      thanked: null, thanks: 0,  // the last day he said thanks, and how often
+    },
   };
 }
 
@@ -73,6 +98,8 @@ const STEPS = [
   }),
   // Version 2 had no finds. giveFinds() hands out the ones for the days already kept.
   (d) => ({ ...d, finds: [] }),
+  // Version 3 had not met me at 80 yet. upgrade() fills in the rest of "future".
+  (d) => ({ ...d, future: {} }),
 ];
 
 export function upgrade(old) {
@@ -80,7 +107,9 @@ export function upgrade(old) {
   for (let v = d.version || 0; v < VERSION; v++) d = { ...STEPS[v](d), version: v + 1 };
   const base = fresh();
   const out = { ...base, ...d };
-  for (const key of ['pain', 'settings']) out[key] = { ...base[key], ...d[key] };
+  for (const key of ['pain', 'settings', 'future']) out[key] = { ...base[key], ...d[key] };
+  for (const key of ['knocks', 'list', 'sent']) if (!Array.isArray(out.future[key])) out.future[key] = [];
+  out.future.said = { ...out.future.said };
   for (const key of ['sessions', 'didDares', 'restDays', 'phases', 'lines', 'finds']) {
     if (!Array.isArray(out[key])) out[key] = [];
   }
@@ -130,6 +159,7 @@ export function planMistake() {
   }
   for (const key of ['from', 'to']) if (!isDay(SEASON[key])) return `"${SEASON[key]}" in SEASON is not a date like 2027-01-03.`;
   if (SEASON.to < SEASON.from) return `${SEASON.to} in SEASON has to come after ${SEASON.from}.`;
+  for (const key of ['first', 'second', 'last']) if (minuteOf(FUTURE[key]) === null) return `"${FUTURE[key]}" in FUTURE is not a time like 8:00 AM.`;
   for (const [week, list] of Object.entries(WEEKS)) {
     for (const day of ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) {
       if (!Array.isArray(list[day])) return `${day} is missing in the ${week} week.`;

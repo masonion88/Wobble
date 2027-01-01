@@ -1,0 +1,11 @@
+{
+  "name": "wobble-mailbox",
+  "private": true,
+  "description": "Only for the two functions in api/. The app itself has no dependencies and no build step.",
+  "type": "module",
+  "dependencies": {
+    "@vercel/blob": "3.0.1",
+    "@vercel/schedules": "0.1.0",
+    "web-push": "4.0.0"
+  }
+}
